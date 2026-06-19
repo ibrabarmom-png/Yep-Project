@@ -19,6 +19,12 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/components/ui/select'
 import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet'
 import { toast, Toaster } from 'sonner'
+import dynamic from 'next/dynamic'
+
+const NigerMap = dynamic(() => import('@/components/NigerMap'), {
+  ssr: false,
+  loading: () => <div className="aspect-square flex items-center justify-center text-purple-200/70">Chargement de la carte…</div>,
+})
 
 const LOGO = 'https://customer-assets.emergentagent.com/job_aeec045d-df39-47ae-a9e0-527869aea184/artifacts/57bknvq4_Screenshot%202026-06-19%2015.32.05.png'
 const HERO_PHOTO = 'https://customer-assets.emergentagent.com/job_aeec045d-df39-47ae-a9e0-527869aea184/artifacts/c6ejwoaq_Screenshot%202026-06-19%2015.31.25.png'
@@ -53,7 +59,7 @@ const T = {
     },
     pillars: { tag: 'Nos fondements', title: 'Les 4 Piliers du YEP', subtitle: 'Quatre dimensions complémentaires pour une autonomisation complète des jeunes.' },
     editions: { tag: 'Notre parcours', title: 'Les Éditions du Programme', subtitle: 'Chaque édition est une nouvelle étape vers plus d\'impact.', objectives: 'Objectifs', activities: 'Activités réalisées', results: 'Résultats obtenus', gallery: 'Galerie' },
-    alumni: { tag: 'Ils sont passés par le YEP', title: 'Alumni & Projets Initiés', subtitle: 'Des anciens participants qui transforment leurs idées en impact réel.', all: 'Tous', promotion: 'Promotion', region: 'Région', domain: 'Domaine', status: 'Statut', founder: 'Porteur', details: 'Voir la fiche', visit: 'Visiter le site' },
+    alumni: { tag: 'Ils sont passés par le YEP', title: 'Alumni & Projets Initiés', subtitle: 'Des anciens participants qui transforment leurs idées en impact réel.', all: 'Tous', promotion: 'Promotion', region: 'Région', domain: 'Domaine', status: 'Statut', founder: 'Porteur', details: 'Voir la fiche', visit: 'Visiter le site', results: 'Résultats obtenus' },
     statuses: { idea: 'Idée', in_progress: 'En cours', launched: 'Lancé' },
     map: { tag: 'Présence nationale', title: 'Carte Interactive du Niger', subtitle: 'Cliquez sur une région pour découvrir nos participants, projets et impacts.', participants: 'Participants', projects: 'Projets', beneficiaries: 'Bénéficiaires', select: 'Sélectionnez une région sur la carte' },
     gallery: { tag: 'Médias', title: 'Galerie', subtitle: 'Photos et moments forts de nos formations et activités.', search: 'Rechercher...', all: 'Tout' },
@@ -88,7 +94,7 @@ const T = {
     },
     pillars: { tag: 'Our foundations', title: 'The 4 Pillars of YEP', subtitle: 'Four complementary dimensions for a complete empowerment of youth.' },
     editions: { tag: 'Our journey', title: 'Program Editions', subtitle: 'Each edition is a new step towards greater impact.', objectives: 'Objectives', activities: 'Activities held', results: 'Results achieved', gallery: 'Gallery' },
-    alumni: { tag: 'They went through YEP', title: 'Alumni & Launched Projects', subtitle: 'Former participants turning their ideas into real impact.', all: 'All', promotion: 'Promotion', region: 'Region', domain: 'Domain', status: 'Status', founder: 'Founder', details: 'View details', visit: 'Visit website' },
+    alumni: { tag: 'They went through YEP', title: 'Alumni & Launched Projects', subtitle: 'Former participants turning their ideas into real impact.', all: 'All', promotion: 'Promotion', region: 'Region', domain: 'Domain', status: 'Status', founder: 'Founder', details: 'View details', visit: 'Visit website', results: 'Results achieved' },
     statuses: { idea: 'Idea', in_progress: 'In progress', launched: 'Launched' },
     map: { tag: 'National presence', title: 'Interactive Map of Niger', subtitle: 'Click a region to discover our participants, projects and impacts.', participants: 'Participants', projects: 'Projects', beneficiaries: 'Beneficiaries', select: 'Select a region on the map' },
     gallery: { tag: 'Media', title: 'Gallery', subtitle: 'Photos and highlights of our trainings and activities.', search: 'Search...', all: 'All' },
@@ -480,14 +486,16 @@ function EditionList({ title, items, icon: Icon, highlight }) {
 function AlumniSection({ t, L, alumni }) {
   const [filters, setFilters] = useState({ promotion: 'all', region: 'all', domain: 'all', status: 'all' })
   const [selected, setSelected] = useState(null)
-  const uniq = (k) => ['all', ...Array.from(new Set(alumni.map((a) => a[k])))]
+  const uniqA = (k) => ['all', ...Array.from(new Set(alumni.map((a) => a[k])))]
+  const uniqDomain = ['all', ...Array.from(new Set(alumni.map((a) => a.project?.domain)))]
   const filtered = alumni.filter((a) =>
     (filters.promotion === 'all' || a.promotion === filters.promotion) &&
     (filters.region === 'all' || a.region === filters.region) &&
-    (filters.domain === 'all' || a.domain === filters.domain) &&
-    (filters.status === 'all' || a.status === filters.status))
+    (filters.domain === 'all' || a.project?.domain === filters.domain) &&
+    (filters.status === 'all' || a.project?.status === filters.status))
 
   const statusColor = { idea: 'bg-amber-100 text-amber-700', in_progress: 'bg-blue-100 text-blue-700', launched: 'bg-emerald-100 text-emerald-700' }
+  const Social = ({ url, icon: Icon }) => url ? <a href={url} target="_blank" rel="noreferrer" className="w-9 h-9 rounded-full bg-[#5C3AA8]/10 hover:bg-[#5C3AA8] hover:text-white text-[#5C3AA8] flex items-center justify-center transition-colors"><Icon className="h-4 w-4" /></a> : null
 
   const FilterSelect = ({ k, label, options, render }) => (
     <Select value={filters[k]} onValueChange={(v) => setFilters((f) => ({ ...f, [k]: v }))}>
@@ -503,9 +511,9 @@ function AlumniSection({ t, L, alumni }) {
       <div className="container">
         <SectionTitle tag={t.alumni.tag} title={t.alumni.title} subtitle={t.alumni.subtitle} />
         <div className="flex flex-wrap justify-center gap-3 mb-10">
-          <FilterSelect k="promotion" label={t.alumni.promotion} options={uniq('promotion')} />
-          <FilterSelect k="region" label={t.alumni.region} options={uniq('region')} />
-          <FilterSelect k="domain" label={t.alumni.domain} options={uniq('domain')} />
+          <FilterSelect k="promotion" label={t.alumni.promotion} options={uniqA('promotion')} />
+          <FilterSelect k="region" label={t.alumni.region} options={uniqA('region')} />
+          <FilterSelect k="domain" label={t.alumni.domain} options={uniqDomain} />
           <FilterSelect k="status" label={t.alumni.status} options={['all', 'idea', 'in_progress', 'launched']} render={(o) => t.statuses[o]} />
         </div>
 
@@ -516,14 +524,17 @@ function AlumniSection({ t, L, alumni }) {
                 whileHover={{ y: -8 }} className="group cursor-pointer" onClick={() => setSelected(a)}>
                 <Card className="h-full overflow-hidden border-none shadow-md hover:shadow-2xl transition-all rounded-2xl">
                   <div className="relative h-44 overflow-hidden">
-                    <img src={a.image} alt={a.name} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500" />
-                    <Badge className={`absolute top-3 right-3 border-none ${statusColor[a.status]}`}>{t.statuses[a.status]}</Badge>
+                    <img src={a.photo} alt={a.name} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500" />
+                    <Badge className={`absolute top-3 right-3 border-none ${statusColor[a.project?.status]}`}>{t.statuses[a.project?.status]}</Badge>
+                    <Badge className="absolute top-3 left-3 bg-[#5C3AA8] hover:bg-[#5C3AA8] border-none">{t.alumni.promotion} {a.promotion}</Badge>
                   </div>
                   <CardContent className="p-5">
-                    <Badge variant="outline" className="mb-2 text-[#5C3AA8] border-[#5C3AA8]/30">{a.domain}</Badge>
                     <h3 className="font-bold text-[#2B145F] text-lg">{a.name}</h3>
-                    <p className="text-sm text-muted-foreground mb-1">{a.founder} · {a.region}</p>
-                    <p className="text-sm text-muted-foreground line-clamp-2 mt-2">{L(a, 'description')}</p>
+                    <p className="text-sm text-muted-foreground flex items-center gap-1"><MapPin className="h-3.5 w-3.5" /> {a.region}</p>
+                    <div className="mt-3 pt-3 border-t border-border">
+                      <Badge variant="outline" className="mb-1.5 text-[#5C3AA8] border-[#5C3AA8]/30">{a.project?.domain}</Badge>
+                      <p className="font-semibold text-[#2B145F] text-sm flex items-center gap-1"><Rocket className="h-3.5 w-3.5 text-[#7A5CC9]" /> {a.project?.name}</p>
+                    </div>
                     <div className="flex items-center gap-1 text-[#5C3AA8] text-sm font-semibold mt-3 group-hover:gap-2 transition-all">
                       {t.alumni.details} <ChevronRight className="h-4 w-4" />
                     </div>
@@ -535,27 +546,70 @@ function AlumniSection({ t, L, alumni }) {
         </motion.div>
 
         <Dialog open={!!selected} onOpenChange={(o) => !o && setSelected(null)}>
-          <DialogContent className="max-w-lg p-0 overflow-hidden">
+          <DialogContent className="max-w-2xl p-0 overflow-hidden max-h-[88vh] overflow-y-auto">
             {selected && (
               <div>
-                <img src={selected.image} alt={selected.name} className="w-full h-52 object-cover" />
+                {/* Profile header */}
+                <div className="bg-gradient-to-br from-[#2B145F] to-[#5C3AA8] p-6 text-white">
+                  <div className="flex items-center gap-4">
+                    <img src={selected.photo} alt={selected.name} className="w-20 h-20 rounded-2xl object-cover ring-4 ring-white/20" />
+                    <div>
+                      <DialogHeader><DialogTitle className="text-2xl text-white text-left">{selected.name}</DialogTitle></DialogHeader>
+                      <p className="text-sm text-purple-100/90 flex items-center gap-2 mt-1">
+                        <span>{t.alumni.promotion} {selected.promotion}</span> · <span className="flex items-center gap-1"><MapPin className="h-3.5 w-3.5" /> {selected.region}</span>
+                      </p>
+                      <div className="flex gap-2 mt-3">
+                        <Social url={selected.socials?.instagram} icon={Instagram} />
+                        <Social url={selected.socials?.linkedin} icon={Linkedin} />
+                        <Social url={selected.socials?.facebook} icon={Facebook} />
+                        <Social url={selected.socials?.twitter} icon={Twitter} />
+                      </div>
+                    </div>
+                  </div>
+                  <p className="text-purple-100/90 text-sm leading-relaxed mt-4">{L(selected, 'bio')}</p>
+                </div>
+
+                {/* Project */}
                 <div className="p-6">
-                  <div className="flex items-center gap-2 mb-2">
-                    <Badge className={`border-none ${statusColor[selected.status]}`}>{t.statuses[selected.status]}</Badge>
-                    <Badge variant="outline" className="text-[#5C3AA8] border-[#5C3AA8]/30">{selected.domain}</Badge>
+                  <div className="flex items-center gap-2 mb-3">
+                    <Rocket className="h-5 w-5 text-[#5C3AA8]" />
+                    <h4 className="font-bold text-[#2B145F] text-lg">{selected.project?.name}</h4>
+                    <Badge className={`border-none ml-auto ${statusColor[selected.project?.status]}`}>{t.statuses[selected.project?.status]}</Badge>
                   </div>
-                  <DialogHeader><DialogTitle className="text-2xl text-[#2B145F]">{selected.name}</DialogTitle></DialogHeader>
-                  <p className="text-sm text-muted-foreground mt-1">{t.alumni.founder}: <b>{selected.founder}</b> · {t.alumni.promotion} {selected.promotion} · {selected.region}</p>
-                  <p className="text-muted-foreground mt-4 leading-relaxed">{L(selected, 'description')}</p>
-                  <div className="flex items-center gap-3 mt-5">
-                    {selected.website && (
-                      <a href={selected.website} target="_blank" rel="noreferrer">
-                        <Button className="bg-[#5C3AA8] hover:bg-[#2B145F] rounded-full">{t.alumni.visit} <ExternalLink className="ml-1 h-4 w-4" /></Button>
-                      </a>
-                    )}
-                    {selected.socials?.instagram && <a href={selected.socials.instagram} className="text-[#5C3AA8] hover:text-[#2B145F]"><Instagram /></a>}
-                    {selected.socials?.linkedin && <a href={selected.socials.linkedin} className="text-[#5C3AA8] hover:text-[#2B145F]"><Linkedin /></a>}
-                  </div>
+                  <Badge variant="outline" className="mb-3 text-[#5C3AA8] border-[#5C3AA8]/30">{selected.project?.domain}</Badge>
+                  <p className="text-muted-foreground leading-relaxed mb-4">{L(selected.project, 'description')}</p>
+
+                  {/* Project photos */}
+                  {selected.project?.photos?.length > 0 && (
+                    <div className="grid grid-cols-3 gap-2 mb-4">
+                      {selected.project.photos.map((p, i) => <img key={i} src={p} alt="" className="w-full h-24 object-cover rounded-lg" />)}
+                    </div>
+                  )}
+
+                  {/* Video */}
+                  {selected.project?.video && (
+                    <div className="aspect-video rounded-xl overflow-hidden mb-4">
+                      <iframe src={selected.project.video} title="video" className="w-full h-full" allowFullScreen />
+                    </div>
+                  )}
+
+                  {/* Results */}
+                  {L(selected.project, 'results')?.length > 0 && (
+                    <div className="bg-[#F8F9FC] rounded-xl p-4 mb-4">
+                      <h5 className="font-semibold text-[#2B145F] mb-2 flex items-center gap-2"><Trophy className="h-4 w-4 text-[#7A5CC9]" /> {t.alumni.results}</h5>
+                      <ul className="space-y-1.5">
+                        {L(selected.project, 'results').map((r, i) => (
+                          <li key={i} className="flex items-start gap-2 text-sm text-muted-foreground"><CheckCircle2 className="h-4 w-4 mt-0.5 text-[#7A5CC9] shrink-0" /> {r}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {selected.project?.website && (
+                    <a href={selected.project.website} target="_blank" rel="noreferrer">
+                      <Button className="bg-[#5C3AA8] hover:bg-[#2B145F] rounded-full">{t.alumni.visit} <ExternalLink className="ml-1 h-4 w-4" /></Button>
+                    </a>
+                  )}
                 </div>
               </div>
             )}
@@ -576,22 +630,9 @@ function MapSection({ t, L, regions }) {
       <div className="container">
         <SectionTitle tag={t.map.tag} title={t.map.title} subtitle={t.map.subtitle} light />
         <div className="grid lg:grid-cols-2 gap-10 items-center">
-          {/* stylized map */}
-          <div className="relative aspect-[4/3] rounded-3xl bg-white/5 border border-white/10 backdrop-blur-sm overflow-hidden">
-            <div className="absolute inset-0 bg-[radial-gradient(circle_at_30%_60%,rgba(122,92,201,0.35),transparent_55%)]" />
-            <svg viewBox="0 0 100 75" className="absolute inset-0 w-full h-full">
-              <path d="M8,40 L20,22 L40,16 L62,14 L78,20 L92,30 L90,46 L84,58 L70,66 L52,68 L34,66 L20,62 L10,52 Z"
-                fill="rgba(255,255,255,0.06)" stroke="rgba(201,182,240,0.4)" strokeWidth="0.5" />
-            </svg>
-            {regions.map((r) => (
-              <button key={r.id} onClick={() => setActive(r)}
-                style={{ left: `${r.x}%`, top: `${r.y}%` }}
-                className="absolute -translate-x-1/2 -translate-y-1/2 group">
-                <span className={`block rounded-full transition-all ${active?.id === r.id ? 'w-5 h-5 bg-white ring-4 ring-white/40' : 'w-3.5 h-3.5 bg-[#C9B6F0] hover:bg-white'}`} />
-                {active?.id === r.id && <span className="absolute inset-0 rounded-full bg-white animate-ping opacity-60" />}
-                <span className="absolute left-1/2 -translate-x-1/2 mt-1 text-[10px] md:text-xs font-medium whitespace-nowrap text-white/90">{r.name}</span>
-              </button>
-            ))}
+          {/* Real Niger map */}
+          <div className="relative rounded-3xl bg-white/5 border border-white/10 backdrop-blur-sm overflow-hidden p-4">
+            <NigerMap regions={regions} activeName={active?.name} onSelect={(name) => setActive(regions.find((r) => r.name === name))} />
           </div>
 
           {/* details panel */}
@@ -900,6 +941,7 @@ function FooterSection({ t, navItems, scrollTo }) {
         </div>
         <div className="border-t border-white/10 pt-6 text-center text-sm text-purple-200/60">
           © {new Date().getFullYear()} YEP Niger — Youth Empowerment Project. {t.footer.rights}
+          <a href="/admin" className="ml-2 text-purple-200/40 hover:text-white transition-colors">· Admin</a>
         </div>
       </div>
     </footer>

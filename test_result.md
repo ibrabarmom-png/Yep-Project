@@ -221,9 +221,54 @@ backend:
         -working: "NA"
         -agent: "main"
         -comment: "Stores contact submission with uuid id, returns success:true. Need to verify persistence."
+
+  - task: "Auth: POST /api/auth/login, /api/auth/logout, GET /api/auth/me"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        -working: "NA"
+        -agent: "main"
+        -comment: "JWT (jsonwebtoken) + bcryptjs. Admin seeded from ADMIN_EMAIL/ADMIN_PASSWORD env (admin@yepniger.org / YepNiger2025!). Login sets httpOnly cookie 'yep_token' and returns {user, token}. /me returns user from cookie or Bearer. Logout clears cookie. Verified manually (login ok, me ok)."
+        -working: true
+        -agent: "testing"
+        -comment: "✅ VERIFIED: All auth endpoints working correctly. (1) POST /api/auth/login with correct credentials returns 200 with {user:{id,email,name,role:'admin'}, token} and sets httpOnly 'yep_token' cookie. NO password_hash or _id in response. (2) Login with wrong password returns 401. (3) GET /api/auth/me without auth returns 401. (4) GET /api/auth/me with Bearer token returns 200 with {user}. (5) POST /api/auth/logout returns 200 and clears cookie."
+
+  - task: "Admin CRUD: GET/POST/PUT/DELETE /api/admin/<collection>/<id> (protected)"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        -working: "NA"
+        -agent: "main"
+        -comment: "Protected by JWT (cookie or Bearer). Collections allowlist: stats, editions, alumni, testimonials, gallery, news, regions. Returns 401 without auth, 200 with. Need full create/update/delete cycle test and ensure ObjectId/password_hash never leak."
+        -working: true
+        -agent: "testing"
+        -comment: "✅ VERIFIED: All admin CRUD endpoints working correctly. (1) Without auth: GET/POST/PUT/DELETE /api/admin/* all return 401. (2) With Bearer token: GET /api/admin/news returns array (4 items). POST /api/admin/gallery creates item with UUID id. PUT /api/admin/gallery/<id> updates correctly (category='Updated'). DELETE /api/admin/gallery/<id> removes item (verified via GET /gallery). (3) Non-allowlisted collection POST /api/admin/users rejected with 404. (4) NO _id or password_hash in any response. Test gallery item cleaned up successfully."
+
+  - task: "Alumni new data model (profile + project)"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        -working: "NA"
+        -agent: "main"
+        -comment: "Re-seeded (seeded_v3) with 8 alumni: profile (name, photo, promotion, region, bio_fr/en, socials) + nested project (name, domain, status, website, video, description_fr/en, photos[], results_fr/en[])."
         -working: true
         -agent: "testing"
         -comment: "✅ VERIFIED: POST /api/contact successfully accepts JSON body (name, email, phone, subject, message) and returns {success: true, message: 'Message reçu', id: <uuid>}. Contact stored with UUID. Endpoint working correctly."
+        -working: true
+        -agent: "testing"
+        -comment: "✅ VERIFIED: GET /api/alumni returns exactly 8 documents with correct new data model. Each alumni has: (1) Profile fields: name, photo, promotion, region, bio_fr, bio_en, socials. (2) Nested project object with: name, domain, status, website, video, description_fr, description_en, photos[] array, results_fr[] array, results_en[] array. (3) NO old model fields (image, founder, description) present. (4) NO _id or password_hash in responses. All 8 alumni validated successfully."
 
 frontend:
   - task: "Public premium website (all sections)"
@@ -241,7 +286,7 @@ frontend:
 metadata:
   created_by: "main_agent"
   version: "1.0"
-  test_sequence: 1
+  test_sequence: 2
   run_ui: false
 
 test_plan:
@@ -249,6 +294,15 @@ test_plan:
   stuck_tasks: []
   test_all: false
   test_priority: "high_first"
+
+agent_communication:
+    -agent: "main"
+    -message: "Phase 2: Added JWT auth + protected admin CRUD + new alumni model + real Niger map. Please test: (1) Auth - POST /api/auth/login with admin@yepniger.org / YepNiger2025! returns {user,token} + sets yep_token cookie; GET /api/auth/me with cookie returns user; wrong password returns 401; logout clears cookie. (2) Admin CRUD protection - all /api/admin/* return 401 without auth. With auth: GET /api/admin/news lists; POST /api/admin/gallery creates (returns item w/ uuid id); PUT /api/admin/gallery/<id> updates; DELETE /api/admin/gallery/<id> removes. Clean up test docs you create. (3) password_hash and _id must NEVER appear in any response. (4) Alumni shape: GET /api/alumni -> 8 docs each with profile fields + nested project object (name, domain, status, website, video, description_fr/en, photos[], results_fr/en[])."
+
+agent_communication:
+    -agent: "testing"
+    -message: "🎉 PHASE 2 BACKEND TESTS - ALL PASSED (16/16)! Comprehensive testing completed: (1) AUTH: Login with correct credentials returns {user,token} + httpOnly cookie, wrong password returns 401, /auth/me works with Bearer token and rejects without auth, logout clears cookie. NO password_hash or _id in responses. (2) ADMIN CRUD: All endpoints protected (401 without auth). With auth: GET lists items, POST creates with UUID, PUT updates, DELETE removes (verified). Non-allowlisted collections rejected. Test data cleaned up. (3) ALUMNI MODEL: All 8 alumni have correct new structure (profile + nested project object with arrays). NO old fields (image, founder, description). All data integrity checks passed. Backend Phase 2 is production-ready!"
+
 
 agent_communication:
     -agent: "main"
