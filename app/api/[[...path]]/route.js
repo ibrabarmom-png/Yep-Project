@@ -75,7 +75,7 @@ async function getAuthUser(request, db) {
 
 // ---------- SEED CONTENT ----------
 async function seed(db) {
-  const flag = await db.collection('meta').findOne({ _id: 'seeded_v3' })
+  const flag = await db.collection('meta').findOne({ _id: 'seeded_v4' })
   if (flag) return
 
   await db.collection('stats').deleteMany({})
@@ -235,6 +235,7 @@ async function seed(db) {
       },
     },
   ])
+  await db.collection('alumni').updateMany({}, { $set: { published: true } })
 
   await db.collection('testimonials').deleteMany({})
   await db.collection('testimonials').insertMany([
@@ -279,7 +280,7 @@ async function seed(db) {
     { id: uuidv4(), name: 'Diffa', participants: 14, projects: 2, beneficiaries: 700, photo: IMG.volunteers3, testimonial_fr: "La résilience au service de l'avenir.", testimonial_en: 'Resilience serving the future.' },
   ])
 
-  await db.collection('meta').insertOne({ _id: 'seeded_v3', at: new Date() })
+  await db.collection('meta').insertOne({ _id: 'seeded_v4', at: new Date() })
 }
 
 // ---------- HELPERS ----------
@@ -301,6 +302,24 @@ export async function GET(request, { params }) {
       const user = await getAuthUser(request, db)
       if (!user) return json({ error: 'Not authenticated' }, 401)
       return json({ user })
+    }
+    if (path === 'me/alumni') {
+      const user = await getAuthUser(request, db)
+      if (!user) return json({ error: 'Not authenticated' }, 401)
+      let profile = await db.collection('alumni').findOne({ ownerId: user.id })
+      if (!profile) {
+        profile = {
+          id: uuidv4(), ownerId: user.id, name: user.name || '', photo: '', promotion: '', region: '',
+          bio_fr: '', bio_en: '', socials: { instagram: '', linkedin: '', facebook: '', twitter: '' },
+          project: { name: '', domain: '', status: 'idea', website: '', video: '', description_fr: '', description_en: '', photos: [], results_fr: [], results_en: [] },
+          published: false,
+        }
+        await db.collection('alumni').insertOne(profile)
+      }
+      return json({ profile: clean([profile])[0] })
+    }
+    if (path === 'alumni') {
+      return json(clean(await db.collection('alumni').find({ published: { $ne: false } }).toArray()))
     }
     if (PUBLIC_COLLECTIONS.includes(path)) {
       const sort = path === 'news' ? { date: -1 } : { order: 1 }
@@ -347,6 +366,28 @@ export async function POST(request, { params }) {
       return res
     }
 
+    if (path === 'auth/register') {
+      const email = (body.email || '').toLowerCase().trim()
+      const name = (body.name || '').trim()
+      const password = body.password || ''
+      if (!email || !password || password.length < 6) return json({ error: 'Email et mot de passe (min. 6 caractères) requis' }, 400)
+      const existing = await db.collection('users').findOne({ email })
+      if (existing) return json({ error: 'Un compte existe déjà avec cet email' }, 409)
+      const u = { id: uuidv4(), email, password_hash: hashPassword(password), name, role: 'alumni', createdAt: new Date().toISOString() }
+      await db.collection('users').insertOne(u)
+      await db.collection('alumni').insertOne({
+        id: uuidv4(), ownerId: u.id, name, photo: '', promotion: '', region: '',
+        bio_fr: '', bio_en: '', socials: { instagram: '', linkedin: '', facebook: '', twitter: '' },
+        project: { name: '', domain: '', status: 'idea', website: '', video: '', description_fr: '', description_en: '', photos: [], results_fr: [], results_en: [] },
+        published: false,
+      })
+      const safe = { id: u.id, email: u.email, name: u.name, role: u.role }
+      const token = signToken(safe)
+      const res = json({ user: safe, token })
+      res.cookies.set(COOKIE, token, { httpOnly: true, sameSite: 'lax', secure: true, maxAge: 604800, path: '/' })
+      return res
+    }
+
     if (path === 'auth/logout') {
       const res = json({ success: true })
       res.cookies.set(COOKIE, '', { httpOnly: true, maxAge: 0, path: '/' })
@@ -384,6 +425,18 @@ export async function PUT(request, { params }) {
       await db.collection(seg[1]).updateOne({ id: seg[2] }, { $set: update })
       const item = await db.collection(seg[1]).findOne({ id: seg[2] })
       return json({ success: true, item: item ? clean([item])[0] : null })
+    }
+
+    // alumni self-service: update own profile
+    if (seg[0] === 'me' && seg[1] === 'alumni') {
+      const user = await getAuthUser(request, db)
+      if (!user) return json({ error: 'Not authenticated' }, 401)
+      const allow = ['name', 'photo', 'promotion', 'region', 'bio_fr', 'bio_en', 'socials', 'project', 'published']
+      const update = {}
+      for (const k of allow) if (k in body) update[k] = body[k]
+      await db.collection('alumni').updateOne({ ownerId: user.id }, { $set: update }, { upsert: false })
+      const item = await db.collection('alumni').findOne({ ownerId: user.id })
+      return json({ success: true, profile: item ? clean([item])[0] : null })
     }
     return json({ error: 'Not found' }, 404)
   } catch (e) {

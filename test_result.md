@@ -263,12 +263,27 @@ backend:
         -working: "NA"
         -agent: "main"
         -comment: "Re-seeded (seeded_v3) with 8 alumni: profile (name, photo, promotion, region, bio_fr/en, socials) + nested project (name, domain, status, website, video, description_fr/en, photos[], results_fr/en[])."
+
+  - task: "Alumni self-service: register, GET/PUT /api/me/alumni, published filter"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        -working: "NA"
+        -agent: "main"
+        -comment: "POST /api/auth/register {name,email,password} creates role 'alumni' user + empty alumni profile (published:false), sets cookie. GET /api/me/alumni returns own profile (creates if missing). PUT /api/me/alumni updates own profile (whitelist fields incl. published). Public GET /api/alumni only returns published!=false. Seeded alumni set published:true (seeded_v4). Verified manually: register->me->PUT publish->appears in public; cleaned test data."
         -working: true
         -agent: "testing"
         -comment: "✅ VERIFIED: POST /api/contact successfully accepts JSON body (name, email, phone, subject, message) and returns {success: true, message: 'Message reçu', id: <uuid>}. Contact stored with UUID. Endpoint working correctly."
         -working: true
         -agent: "testing"
         -comment: "✅ VERIFIED: GET /api/alumni returns exactly 8 documents with correct new data model. Each alumni has: (1) Profile fields: name, photo, promotion, region, bio_fr, bio_en, socials. (2) Nested project object with: name, domain, status, website, video, description_fr, description_en, photos[] array, results_fr[] array, results_en[] array. (3) NO old model fields (image, founder, description) present. (4) NO _id or password_hash in responses. All 8 alumni validated successfully."
+        -working: true
+        -agent: "testing"
+        -comment: "✅ VERIFIED: Alumni self-service portal fully functional (13/13 tests passed). (1) REGISTRATION: POST /api/auth/register creates user with role='alumni', sets httpOnly 'yep_token' cookie, returns {user:{id,email,name,role}}. Duplicate email correctly rejected with 409. Short password (<6 chars) rejected with 400. NO _id or password_hash in responses. (2) PROFILE MANAGEMENT: GET /api/me/alumni returns profile with published=false and project object. Second call returns SAME profile (no duplicate creation). Verified in DB: exactly 1 alumni doc per ownerId. Without auth returns 401. (3) UPDATE & PUBLISH: PUT /api/me/alumni successfully updates whitelisted fields (name, region, promotion, bio_fr, project, published). (4) PUBLIC FILTER: When published=true, alumni appears in public GET /api/alumni (count: 9 = 8 seed + 1 test). When published=false, removed from public list (count back to 8). (5) ISOLATION: Two separate alumni accounts (qa_alumni_1, qa_alumni_2) maintain separate profiles correctly scoped by ownerId. Updates to one do NOT affect the other. (6) CLEANUP: Test users and alumni docs successfully deleted. Final state verified: 1 user (admin@yepniger.org), 8 published alumni. All endpoints working correctly."
 
 frontend:
   - task: "Public premium website (all sections)"
@@ -290,14 +305,21 @@ metadata:
   run_ui: false
 
 test_plan:
-  current_focus: []
+  current_focus:
+    - "Alumni self-service: register, GET/PUT /api/me/alumni, published filter"
   stuck_tasks: []
   test_all: false
   test_priority: "high_first"
 
 agent_communication:
     -agent: "main"
-    -message: "Phase 2: Added JWT auth + protected admin CRUD + new alumni model + real Niger map. Please test: (1) Auth - POST /api/auth/login with admin@yepniger.org / YepNiger2025! returns {user,token} + sets yep_token cookie; GET /api/auth/me with cookie returns user; wrong password returns 401; logout clears cookie. (2) Admin CRUD protection - all /api/admin/* return 401 without auth. With auth: GET /api/admin/news lists; POST /api/admin/gallery creates (returns item w/ uuid id); PUT /api/admin/gallery/<id> updates; DELETE /api/admin/gallery/<id> removes. Clean up test docs you create. (3) password_hash and _id must NEVER appear in any response. (4) Alumni shape: GET /api/alumni -> 8 docs each with profile fields + nested project object (name, domain, status, website, video, description_fr/en, photos[], results_fr/en[])."
+    -message: "Phase 3: Alumni self-service portal. Please test: (1) POST /api/auth/register with {name,email,password>=6} -> 200 {user{role:'alumni'}}, sets yep_token cookie; duplicate email -> 409; password<6 -> 400. (2) GET /api/me/alumni with new account cookie/token -> 200 {profile} with published=false and a project object; called again returns SAME profile (no duplicate). (3) PUT /api/me/alumni with {name,region,promotion,project:{...},published:true} -> updates and returns profile; only whitelisted fields change. (4) After publishing, GET /api/alumni (public) INCLUDES this profile; set published:false via PUT -> disappears from public /api/alumni. (5) Isolation: a second registered alumni's PUT must not affect the first alumni's profile (ownerId-scoped). (6) /api/me/alumni without auth -> 401. (7) No _id/password_hash leak. Use emails qa_alumni_1@test.com / qa_alumni_2@test.com and DELETE them (users + their alumni docs) after testing so only the admin user and 8 seeded published alumni remain."
+    -agent: "testing"
+    -message: "🎉 PHASE 3 ALUMNI SELF-SERVICE - ALL TESTS PASSED (13/13)! Comprehensive testing completed: (1) Registration works correctly with proper validation (409 for duplicate email, 400 for short password). (2) Profile management: GET /api/me/alumni creates profile on first call, returns same profile on subsequent calls (no duplicates). Verified in DB: exactly 1 doc per ownerId. (3) Update & publish functionality working: PUT /api/me/alumni updates whitelisted fields correctly. (4) Published filter working: published=true alumni appear in public list (count 9), published=false removed (count 8). (5) Isolation verified: separate alumni accounts maintain separate profiles scoped by ownerId. (6) Auth protection working: 401 without credentials. (7) NO sensitive fields (_id, password_hash) in any response. (8) Cleanup successful: final state verified (1 admin user, 8 published alumni). Backend is production-ready!"
+
+agent_communication:
+    -agent: "main"
+    -message: "Phase 2: Added JWT auth + protected admin CRUD + new alumni model + real Niger map."
 
 agent_communication:
     -agent: "testing"

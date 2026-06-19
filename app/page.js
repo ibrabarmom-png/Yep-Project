@@ -59,7 +59,7 @@ const T = {
     },
     pillars: { tag: 'Nos fondements', title: 'Les 4 Piliers du YEP', subtitle: 'Quatre dimensions complémentaires pour une autonomisation complète des jeunes.' },
     editions: { tag: 'Notre parcours', title: 'Les Éditions du Programme', subtitle: 'Chaque édition est une nouvelle étape vers plus d\'impact.', objectives: 'Objectifs', activities: 'Activités réalisées', results: 'Résultats obtenus', gallery: 'Galerie' },
-    alumni: { tag: 'Ils sont passés par le YEP', title: 'Alumni & Projets Initiés', subtitle: 'Des anciens participants qui transforment leurs idées en impact réel.', all: 'Tous', promotion: 'Promotion', region: 'Région', domain: 'Domaine', status: 'Statut', founder: 'Porteur', details: 'Voir la fiche', visit: 'Visiter le site', results: 'Résultats obtenus' },
+    alumni: { tag: 'Ils sont passés par le YEP', title: 'Alumni & Projets Initiés', subtitle: 'Des anciens participants qui transforment leurs idées en impact réel.', all: 'Tous', promotion: 'Promotion', region: 'Région', domain: 'Domaine', status: 'Statut', founder: 'Porteur', details: 'Voir la fiche', visit: 'Visiter le site', results: 'Résultats obtenus', portal: 'Espace Alumni — Créer / éditer mon profil' },
     statuses: { idea: 'Idée', in_progress: 'En cours', launched: 'Lancé' },
     map: { tag: 'Présence nationale', title: 'Carte Interactive du Niger', subtitle: 'Cliquez sur une région pour découvrir nos participants, projets et impacts.', participants: 'Participants', projects: 'Projets', beneficiaries: 'Bénéficiaires', select: 'Sélectionnez une région sur la carte' },
     gallery: { tag: 'Médias', title: 'Galerie', subtitle: 'Photos et moments forts de nos formations et activités.', search: 'Rechercher...', all: 'Tout' },
@@ -94,7 +94,7 @@ const T = {
     },
     pillars: { tag: 'Our foundations', title: 'The 4 Pillars of YEP', subtitle: 'Four complementary dimensions for a complete empowerment of youth.' },
     editions: { tag: 'Our journey', title: 'Program Editions', subtitle: 'Each edition is a new step towards greater impact.', objectives: 'Objectives', activities: 'Activities held', results: 'Results achieved', gallery: 'Gallery' },
-    alumni: { tag: 'They went through YEP', title: 'Alumni & Launched Projects', subtitle: 'Former participants turning their ideas into real impact.', all: 'All', promotion: 'Promotion', region: 'Region', domain: 'Domain', status: 'Status', founder: 'Founder', details: 'View details', visit: 'Visit website', results: 'Results achieved' },
+    alumni: { tag: 'They went through YEP', title: 'Alumni & Launched Projects', subtitle: 'Former participants turning their ideas into real impact.', all: 'All', promotion: 'Promotion', region: 'Region', domain: 'Domain', status: 'Status', founder: 'Founder', details: 'View details', visit: 'Visit website', results: 'Results achieved', portal: 'Alumni Portal — Create / edit my profile' },
     statuses: { idea: 'Idea', in_progress: 'In progress', launched: 'Launched' },
     map: { tag: 'National presence', title: 'Interactive Map of Niger', subtitle: 'Click a region to discover our participants, projects and impacts.', participants: 'Participants', projects: 'Projects', beneficiaries: 'Beneficiaries', select: 'Select a region on the map' },
     gallery: { tag: 'Media', title: 'Gallery', subtitle: 'Photos and highlights of our trainings and activities.', search: 'Search...', all: 'All' },
@@ -510,6 +510,13 @@ function AlumniSection({ t, L, alumni }) {
     <section id="alumni" className="py-24 bg-white">
       <div className="container">
         <SectionTitle tag={t.alumni.tag} title={t.alumni.title} subtitle={t.alumni.subtitle} />
+        <div className="flex justify-center mb-10 -mt-4">
+          <a href="/alumni">
+            <Button className="bg-[#5C3AA8] hover:bg-[#2B145F] rounded-full px-6 h-11 font-semibold shadow-md">
+              <Rocket className="mr-2 h-4 w-4" /> {t.alumni.portal}
+            </Button>
+          </a>
+        </div>
         <div className="flex flex-wrap justify-center gap-3 mb-10">
           <FilterSelect k="promotion" label={t.alumni.promotion} options={uniqA('promotion')} />
           <FilterSelect k="region" label={t.alumni.region} options={uniqA('region')} />
