@@ -52,9 +52,12 @@ async function seedAdmin(db) {
   const password = process.env.ADMIN_PASSWORD || 'admin123'
   const existing = await db.collection('users').findOne({ email })
   if (!existing) {
-    await db.collection('users').insertOne({ id: uuidv4(), email, password_hash: hashPassword(password), name: 'Administrateur YEP', role: 'admin', createdAt: new Date().toISOString() })
-  } else if (!verifyPassword(password, existing.password_hash)) {
-    await db.collection('users').updateOne({ email }, { $set: { password_hash: hashPassword(password) } })
+    await db.collection('users').insertOne({ id: uuidv4(), email, password_hash: hashPassword(password), name: 'Administrateur YEP', role: 'admin', status: 'approved', createdAt: new Date().toISOString() })
+  } else {
+    const upd = {}
+    if (!verifyPassword(password, existing.password_hash)) upd.password_hash = hashPassword(password)
+    if (existing.status !== 'approved') upd.status = 'approved'
+    if (Object.keys(upd).length) await db.collection('users').updateOne({ email }, { $set: upd })
   }
 }
 
@@ -69,13 +72,15 @@ async function getAuthUser(request, db) {
     const payload = jwt.verify(token, JWT_SECRET)
     const user = await db.collection('users').findOne({ id: payload.sub })
     if (!user) return null
-    return { id: user.id, email: user.email, name: user.name, role: user.role }
+    return { id: user.id, email: user.email, name: user.name, role: user.role, status: user.status || 'approved' }
   } catch { return null }
 }
 
+const isAdmin = (user) => !!user && user.role === 'admin'
+
 // ---------- SEED CONTENT ----------
 async function seed(db) {
-  const flag = await db.collection('meta').findOne({ _id: 'seeded_v4' })
+  const flag = await db.collection('meta').findOne({ _id: 'seeded_v5' })
   if (flag) return
 
   await db.collection('stats').deleteMany({})
@@ -235,7 +240,7 @@ async function seed(db) {
       },
     },
   ])
-  await db.collection('alumni').updateMany({}, { $set: { published: true } })
+  await db.collection('alumni').updateMany({}, { $set: { published: true, reviewStatus: 'approved' } })
 
   await db.collection('testimonials').deleteMany({})
   await db.collection('testimonials').insertMany([
@@ -280,7 +285,7 @@ async function seed(db) {
     { id: uuidv4(), name: 'Diffa', participants: 14, projects: 2, beneficiaries: 700, photo: IMG.volunteers3, testimonial_fr: "La résilience au service de l'avenir.", testimonial_en: 'Resilience serving the future.' },
   ])
 
-  await db.collection('meta').insertOne({ _id: 'seeded_v4', at: new Date() })
+  await db.collection('meta').insertOne({ _id: 'seeded_v5', at: new Date() })
 }
 
 // ---------- HELPERS ----------
@@ -312,24 +317,54 @@ export async function GET(request, { params }) {
           id: uuidv4(), ownerId: user.id, name: user.name || '', photo: '', promotion: '', region: '',
           bio_fr: '', bio_en: '', socials: { instagram: '', linkedin: '', facebook: '', twitter: '' },
           project: { name: '', domain: '', status: 'idea', website: '', video: '', description_fr: '', description_en: '', photos: [], results_fr: [], results_en: [] },
-          published: false,
+          published: false, reviewStatus: 'draft',
         }
         await db.collection('alumni').insertOne(profile)
       }
       return json({ profile: clean([profile])[0] })
     }
     if (path === 'alumni') {
-      return json(clean(await db.collection('alumni').find({ published: { $ne: false } }).toArray()))
+      return json(clean(await db.collection('alumni').find({ published: true, reviewStatus: 'approved' }).toArray()))
     }
     if (PUBLIC_COLLECTIONS.includes(path)) {
       const sort = path === 'news' ? { date: -1 } : { order: 1 }
       return json(clean(await db.collection(path).find({}).sort(sort).toArray()))
     }
-    // admin list
-    if (seg[0] === 'admin' && ADMIN_COLLECTIONS.includes(seg[1])) {
+    // ---- ADMIN (role admin only) ----
+    if (seg[0] === 'admin') {
       const user = await getAuthUser(request, db)
-      if (!user) return json({ error: 'Not authenticated' }, 401)
-      return json(clean(await db.collection(seg[1]).find({}).toArray()))
+      if (!isAdmin(user)) return json({ error: 'Not authenticated' }, 401)
+
+      // account requests
+      if (seg[1] === 'requests') {
+        const users = await db.collection('users').find({ role: 'alumni' }).sort({ createdAt: -1 }).toArray()
+        return json(users.map(({ _id, password_hash, ...u }) => u))
+      }
+      // pending projects (submitted)
+      if (seg[1] === 'projects' && seg[2] === 'pending') {
+        return json(clean(await db.collection('alumni').find({ reviewStatus: 'submitted' }).toArray()))
+      }
+      // global dashboard
+      if (seg[1] === 'dashboard') {
+        const [alumniTotal, alumniPublic, pendingAccounts, pendingProjects, contacts, statsDocs, regions] = await Promise.all([
+          db.collection('alumni').countDocuments({}),
+          db.collection('alumni').countDocuments({ published: true, reviewStatus: 'approved' }),
+          db.collection('users').countDocuments({ role: 'alumni', status: 'pending' }),
+          db.collection('alumni').countDocuments({ reviewStatus: 'submitted' }),
+          db.collection('contacts').countDocuments({}),
+          db.collection('stats').find({}).sort({ order: 1 }).toArray(),
+          db.collection('regions').find({}).toArray(),
+        ])
+        return json({
+          counts: { alumniTotal, alumniPublic, pendingAccounts, pendingProjects, contacts },
+          impact: clean(statsDocs),
+          regions: clean(regions).map((r) => ({ name: r.name, participants: r.participants, projects: r.projects, beneficiaries: r.beneficiaries })),
+        })
+      }
+      // generic collection list
+      if (ADMIN_COLLECTIONS.includes(seg[1])) {
+        return json(clean(await db.collection(seg[1]).find({}).toArray()))
+      }
     }
 
     return json({ error: 'Not found', path }, 404)
@@ -359,9 +394,18 @@ export async function POST(request, { params }) {
       if (!user || !verifyPassword(body.password || '', user.password_hash)) {
         return json({ error: 'Identifiants invalides' }, 401)
       }
+      const status = user.status || 'approved'
+      if (user.role !== 'admin' && status !== 'approved') {
+        const msg = status === 'pending'
+          ? "Votre compte est en attente de validation par l'administrateur."
+          : status === 'info_requested'
+            ? "L'administrateur a demandé des informations complémentaires. Vérifiez votre email."
+            : "Votre demande de compte a été refusée."
+        return json({ error: msg, status }, 403)
+      }
       const safe = { id: user.id, email: user.email, name: user.name, role: user.role }
       const token = signToken(safe)
-      const res = json({ user: safe, token })
+      const res = json({ user: { ...safe, status } })
       res.cookies.set(COOKIE, token, { httpOnly: true, sameSite: 'lax', secure: true, maxAge: 604800, path: '/' })
       return res
     }
@@ -373,19 +417,16 @@ export async function POST(request, { params }) {
       if (!email || !password || password.length < 6) return json({ error: 'Email et mot de passe (min. 6 caractères) requis' }, 400)
       const existing = await db.collection('users').findOne({ email })
       if (existing) return json({ error: 'Un compte existe déjà avec cet email' }, 409)
-      const u = { id: uuidv4(), email, password_hash: hashPassword(password), name, role: 'alumni', createdAt: new Date().toISOString() }
+      const u = { id: uuidv4(), email, password_hash: hashPassword(password), name, role: 'alumni', status: 'pending', createdAt: new Date().toISOString() }
       await db.collection('users').insertOne(u)
       await db.collection('alumni').insertOne({
         id: uuidv4(), ownerId: u.id, name, photo: '', promotion: '', region: '',
         bio_fr: '', bio_en: '', socials: { instagram: '', linkedin: '', facebook: '', twitter: '' },
         project: { name: '', domain: '', status: 'idea', website: '', video: '', description_fr: '', description_en: '', photos: [], results_fr: [], results_en: [] },
-        published: false,
+        published: false, reviewStatus: 'draft',
       })
-      const safe = { id: u.id, email: u.email, name: u.name, role: u.role }
-      const token = signToken(safe)
-      const res = json({ user: safe, token })
-      res.cookies.set(COOKIE, token, { httpOnly: true, sameSite: 'lax', secure: true, maxAge: 604800, path: '/' })
-      return res
+      // NOTE: confirmation email is not sent yet (email provider integration pending).
+      return json({ pending: true, message: "Demande envoyée ! Votre compte sera activé après validation par l'administrateur." })
     }
 
     if (path === 'auth/logout') {
@@ -394,14 +435,47 @@ export async function POST(request, { params }) {
       return res
     }
 
-    // admin create
-    if (seg[0] === 'admin' && ADMIN_COLLECTIONS.includes(seg[1])) {
+    // alumni self-service: submit profile/project for validation
+    if (path === 'me/alumni/submit') {
       const user = await getAuthUser(request, db)
       if (!user) return json({ error: 'Not authenticated' }, 401)
-      const doc = { id: uuidv4(), ...body }
-      delete doc._id
-      await db.collection(seg[1]).insertOne(doc)
-      return json({ success: true, item: clean([doc])[0] })
+      await db.collection('alumni').updateOne({ ownerId: user.id }, { $set: { reviewStatus: 'submitted', submittedAt: new Date().toISOString() } })
+      const item = await db.collection('alumni').findOne({ ownerId: user.id })
+      return json({ success: true, profile: item ? clean([item])[0] : null })
+    }
+
+    // ---- ADMIN actions (role admin only) ----
+    if (seg[0] === 'admin') {
+      const user = await getAuthUser(request, db)
+      if (!isAdmin(user)) return json({ error: 'Not authenticated' }, 401)
+
+      // account request decisions: /admin/requests/<userId>/<approve|reject|info>
+      if (seg[1] === 'requests' && seg[2] && seg[3]) {
+        const map = { approve: 'approved', reject: 'rejected', info: 'info_requested' }
+        const status = map[seg[3]]
+        if (!status) return json({ error: 'Action invalide' }, 400)
+        await db.collection('users').updateOne({ id: seg[2] }, { $set: { status, adminNote: body.note || '', reviewedAt: new Date().toISOString() } })
+        // NOTE: notification email to the alumni is not sent yet (email provider integration pending).
+        return json({ success: true, status })
+      }
+
+      // project decisions: /admin/projects/<alumniId>/<approve|reject>
+      if (seg[1] === 'projects' && seg[2] && seg[3]) {
+        if (seg[3] === 'approve') {
+          await db.collection('alumni').updateOne({ id: seg[2] }, { $set: { reviewStatus: 'approved', published: true, adminNote: '' } })
+        } else if (seg[3] === 'reject') {
+          await db.collection('alumni').updateOne({ id: seg[2] }, { $set: { reviewStatus: 'rejected', published: false, adminNote: body.note || '' } })
+        } else return json({ error: 'Action invalide' }, 400)
+        return json({ success: true })
+      }
+
+      // admin create (generic collection)
+      if (ADMIN_COLLECTIONS.includes(seg[1])) {
+        const doc = { id: uuidv4(), ...body }
+        delete doc._id
+        await db.collection(seg[1]).insertOne(doc)
+        return json({ success: true, item: clean([doc])[0] })
+      }
     }
 
     return json({ error: 'Not found', path }, 404)
@@ -420,18 +494,18 @@ export async function PUT(request, { params }) {
 
     if (seg[0] === 'admin' && ADMIN_COLLECTIONS.includes(seg[1]) && seg[2]) {
       const user = await getAuthUser(request, db)
-      if (!user) return json({ error: 'Not authenticated' }, 401)
+      if (!isAdmin(user)) return json({ error: 'Not authenticated' }, 401)
       const update = { ...body }; delete update._id; delete update.id
       await db.collection(seg[1]).updateOne({ id: seg[2] }, { $set: update })
       const item = await db.collection(seg[1]).findOne({ id: seg[2] })
       return json({ success: true, item: item ? clean([item])[0] : null })
     }
 
-    // alumni self-service: update own profile
+    // alumni self-service: update own profile (publishing is controlled by admin validation)
     if (seg[0] === 'me' && seg[1] === 'alumni') {
       const user = await getAuthUser(request, db)
       if (!user) return json({ error: 'Not authenticated' }, 401)
-      const allow = ['name', 'photo', 'promotion', 'region', 'bio_fr', 'bio_en', 'socials', 'project', 'published']
+      const allow = ['name', 'photo', 'promotion', 'region', 'bio_fr', 'bio_en', 'socials', 'project']
       const update = {}
       for (const k of allow) if (k in body) update[k] = body[k]
       await db.collection('alumni').updateOne({ ownerId: user.id }, { $set: update }, { upsert: false })
@@ -453,7 +527,7 @@ export async function DELETE(request, { params }) {
 
     if (seg[0] === 'admin' && ADMIN_COLLECTIONS.includes(seg[1]) && seg[2]) {
       const user = await getAuthUser(request, db)
-      if (!user) return json({ error: 'Not authenticated' }, 401)
+      if (!isAdmin(user)) return json({ error: 'Not authenticated' }, 401)
       await db.collection(seg[1]).deleteOne({ id: seg[2] })
       return json({ success: true })
     }

@@ -285,6 +285,66 @@ backend:
         -agent: "testing"
         -comment: "✅ VERIFIED: Alumni self-service portal fully functional (13/13 tests passed). (1) REGISTRATION: POST /api/auth/register creates user with role='alumni', sets httpOnly 'yep_token' cookie, returns {user:{id,email,name,role}}. Duplicate email correctly rejected with 409. Short password (<6 chars) rejected with 400. NO _id or password_hash in responses. (2) PROFILE MANAGEMENT: GET /api/me/alumni returns profile with published=false and project object. Second call returns SAME profile (no duplicate creation). Verified in DB: exactly 1 alumni doc per ownerId. Without auth returns 401. (3) UPDATE & PUBLISH: PUT /api/me/alumni successfully updates whitelisted fields (name, region, promotion, bio_fr, project, published). (4) PUBLIC FILTER: When published=true, alumni appears in public GET /api/alumni (count: 9 = 8 seed + 1 test). When published=false, removed from public list (count back to 8). (5) ISOLATION: Two separate alumni accounts (qa_alumni_1, qa_alumni_2) maintain separate profiles correctly scoped by ownerId. Updates to one do NOT affect the other. (6) CLEANUP: Test users and alumni docs successfully deleted. Final state verified: 1 user (admin@yepniger.org), 8 published alumni. All endpoints working correctly."
 
+  - task: "Account validation workflow: pending approval, admin approve/reject/info"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        -working: "NA"
+        -agent: "main"
+        -comment: "Phase 4: POST /api/auth/register creates user with status 'pending' and does NOT set cookie or return user object. Login with pending/rejected/info_requested accounts returns 403. GET /api/admin/requests lists alumni users with status (no password_hash). POST /api/admin/requests/<userId>/approve|reject|info changes status. Approved users can login. NOTE: emails not sent (out of scope)."
+        -working: true
+        -agent: "testing"
+        -comment: "✅ VERIFIED (7/7 tests passed): (A1) POST /api/auth/register returns {pending:true}, NO user object, NO cookie. (A2) Login with pending account returns 403 with status 'pending'. (A3) Admin login returns 200 with status 'approved'. (A4) GET /api/admin/requests lists pending users with NO password_hash. (A5) POST /api/admin/requests/<userId>/approve enables login (200, cookie set, status 'approved'). (A6) Rejected account login returns 403. (A7) Info_requested account login returns 403. All account validation workflows working correctly."
+
+  - task: "Admin role enforcement: alumni cannot access admin endpoints"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        -working: "NA"
+        -agent: "main"
+        -comment: "Phase 4: All /api/admin/* endpoints protected by isAdmin() check. Only role 'admin' can access. Alumni (role 'alumni') get 401."
+        -working: true
+        -agent: "testing"
+        -comment: "✅ VERIFIED (1/1 test passed): Tested 9 admin endpoints (GET /admin/news, /admin/requests, /admin/dashboard, /admin/projects/pending, POST /admin/gallery, PUT /admin/gallery/*, DELETE /admin/gallery/*, POST /admin/requests/*/approve, POST /admin/projects/*/approve) with approved alumni token. ALL correctly return 401. Admin role enforcement working correctly - CRITICAL SECURITY FEATURE VERIFIED."
+
+  - task: "Project validation workflow: submit, admin approve/reject, public visibility"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        -working: "NA"
+        -agent: "main"
+        -comment: "Phase 4: POST /api/me/alumni/submit sets reviewStatus 'submitted'. Alumni CANNOT set published via PUT (not in whitelist). GET /api/admin/projects/pending lists submitted profiles. POST /api/admin/projects/<alumniId>/approve sets reviewStatus 'approved' + published true. POST /api/admin/projects/<alumniId>/reject sets published false + reviewStatus 'rejected'. Public GET /api/alumni only returns published+approved."
+        -working: true
+        -agent: "testing"
+        -comment: "✅ VERIFIED (8/8 tests passed): (C1) Profile starts with reviewStatus 'draft'. (C2) PUT /api/me/alumni updates profile successfully. (C3) Alumni CANNOT set published via PUT (security verified - published not in whitelist). (C4) POST /api/me/alumni/submit sets reviewStatus 'submitted'. (C5) Submitted profile NOT in public list. (C6) GET /api/admin/projects/pending includes submitted profile. (C7) POST /api/admin/projects/<id>/approve makes profile public (published:true, reviewStatus:'approved', appears in public list). (C8) POST /api/admin/projects/<id>/reject removes from public (published:false, reviewStatus:'rejected'). All project validation workflows working correctly."
+
+  - task: "Admin dashboard: GET /api/admin/dashboard"
+    implemented: true
+    working: true
+    file: "app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        -working: "NA"
+        -agent: "main"
+        -comment: "Phase 4: GET /api/admin/dashboard (admin only) returns {counts:{alumniTotal,alumniPublic,pendingAccounts,pendingProjects,contacts}, impact:[5 stats], regions:[8 regions]}."
+        -working: true
+        -agent: "testing"
+        -comment: "✅ VERIFIED (1/1 test passed): GET /api/admin/dashboard returns correct structure with counts object (alumniTotal, alumniPublic, pendingAccounts, pendingProjects, contacts), impact array (5 items), regions array (8 items). Dashboard working correctly."
+
 frontend:
   - task: "Public premium website (all sections)"
     implemented: true
@@ -301,19 +361,22 @@ frontend:
 metadata:
   created_by: "main_agent"
   version: "1.0"
-  test_sequence: 2
+  test_sequence: 3
   run_ui: false
 
 test_plan:
-  current_focus:
-    - "Alumni self-service: register, GET/PUT /api/me/alumni, published filter"
+  current_focus: []
   stuck_tasks: []
   test_all: false
   test_priority: "high_first"
 
 agent_communication:
     -agent: "main"
-    -message: "Phase 3: Alumni self-service portal. Please test: (1) POST /api/auth/register with {name,email,password>=6} -> 200 {user{role:'alumni'}}, sets yep_token cookie; duplicate email -> 409; password<6 -> 400. (2) GET /api/me/alumni with new account cookie/token -> 200 {profile} with published=false and a project object; called again returns SAME profile (no duplicate). (3) PUT /api/me/alumni with {name,region,promotion,project:{...},published:true} -> updates and returns profile; only whitelisted fields change. (4) After publishing, GET /api/alumni (public) INCLUDES this profile; set published:false via PUT -> disappears from public /api/alumni. (5) Isolation: a second registered alumni's PUT must not affect the first alumni's profile (ownerId-scoped). (6) /api/me/alumni without auth -> 401. (7) No _id/password_hash leak. Use emails qa_alumni_1@test.com / qa_alumni_2@test.com and DELETE them (users + their alumni docs) after testing so only the admin user and 8 seeded published alumni remain."
+    -message: "Phase 4: Validation workflows + admin moderation + dashboard. NOTE: confirmation/notification EMAILS are NOT implemented yet (awaiting email provider choice from user) - only status changes happen. Please test: (A) ACCOUNT VALIDATION: POST /api/auth/register {name,email,password>=6} -> 200 {pending:true} and does NOT set auth cookie / does NOT return user (account must be approved first). User created with status 'pending', role 'alumni', plus an alumni profile with reviewStatus 'draft', published false. POST /api/auth/login for a pending account -> 403 with {status:'pending'}; for rejected -> 403; for info_requested -> 403. Admin login (admin@yepniger.org/YepNiger2025!) -> 200 with status 'approved'. GET /api/admin/requests (admin) -> list of alumni users with status, NO password_hash. POST /api/admin/requests/<userId>/approve -> status approved; then that user can login (200). POST /api/admin/requests/<userId>/reject and /info set rejected/info_requested. (B) ROLE ENFORCEMENT: an approved ALUMNI account (non-admin) must get 401 on ALL /api/admin/* (GET list, POST create, PUT, DELETE, requests, dashboard, projects). Only role 'admin' allowed. (C) PROJECT VALIDATION: as approved alumni, PUT /api/me/alumni then POST /api/me/alumni/submit -> reviewStatus 'submitted'; alumni CANNOT set published via PUT (published not in whitelist). GET /api/admin/projects/pending (admin) lists submitted profiles. POST /api/admin/projects/<alumniId>/approve -> reviewStatus 'approved' + published true -> appears in public GET /api/alumni. POST /api/admin/projects/<alumniId>/reject -> published false, reviewStatus 'rejected' -> NOT in public /api/alumni. (D) GET /api/admin/dashboard (admin) returns {counts:{alumniTotal,alumniPublic,pendingAccounts,pendingProjects,contacts}, impact:[5], regions:[8]}. (E) Public GET /api/alumni returns ONLY published+approved (currently 8 seeded). No _id/password_hash leak anywhere. IMPORTANT: create test users with emails like qa_v_*@test.com and DELETE them (users + alumni docs) after testing so only admin user + 8 seeded approved alumni remain. DB_NAME='your_database_name'."
+    -agent: "testing"
+    -message: "🎉 PHASE 4 VALIDATION WORKFLOWS - ALL TESTS PASSED (19/19)! Comprehensive testing completed: (A) ACCOUNT VALIDATION (7 tests): Registration creates pending account (no cookie/user), login with pending/rejected/info_requested returns 403, admin approval enables login, GET /api/admin/requests lists users with NO password_hash. (B) ADMIN ROLE ENFORCEMENT (1 test): All 9 admin endpoints correctly return 401 for alumni role - CRITICAL SECURITY VERIFIED. (C) PROJECT VALIDATION (8 tests): Profile starts as 'draft', alumni can update but CANNOT set published (security verified), submit sets 'submitted', admin approve makes public (published:true, reviewStatus:'approved'), admin reject removes from public. (D) DASHBOARD (1 test): Returns correct structure with counts, impact (5), regions (8). (E) INTEGRITY (2 tests): NO _id or password_hash leaks in any endpoint, final public alumni count = 8. (F) CLEANUP: Successful - 1 admin user, 8 seeded alumni. Backend Phase 4 is production-ready!"
+
+agent_communication:
     -agent: "testing"
     -message: "🎉 PHASE 3 ALUMNI SELF-SERVICE - ALL TESTS PASSED (13/13)! Comprehensive testing completed: (1) Registration works correctly with proper validation (409 for duplicate email, 400 for short password). (2) Profile management: GET /api/me/alumni creates profile on first call, returns same profile on subsequent calls (no duplicates). Verified in DB: exactly 1 doc per ownerId. (3) Update & publish functionality working: PUT /api/me/alumni updates whitelisted fields correctly. (4) Published filter working: published=true alumni appear in public list (count 9), published=false removed (count 8). (5) Isolation verified: separate alumni accounts maintain separate profiles scoped by ownerId. (6) Auth protection working: 401 without credentials. (7) NO sensitive fields (_id, password_hash) in any response. (8) Cleanup successful: final state verified (1 admin user, 8 published alumni). Backend is production-ready!"
 

@@ -40,6 +40,7 @@ function AuthScreen({ onSuccess }) {
   const [tab, setTab] = useState('login')
   const [form, setForm] = useState({ name: '', email: '', password: '' })
   const [loading, setLoading] = useState(false)
+  const [done, setDone] = useState(false)
   const set = (k) => (e) => setForm((s) => ({ ...s, [k]: e.target.value }))
 
   const submit = async (e, mode) => {
@@ -47,9 +48,26 @@ function AuthScreen({ onSuccess }) {
     setLoading(true)
     try {
       const d = await api(`auth/${mode}`, { method: 'POST', body: JSON.stringify(form) })
-      toast.success(mode === 'register' ? 'Compte créé !' : 'Connexion réussie')
-      onSuccess(d.user)
+      if (mode === 'register') { setDone(true); toast.success('Demande envoyée') }
+      else { toast.success('Connexion réussie'); onSuccess(d.user) }
     } catch (err) { toast.error(err.message) } finally { setLoading(false) }
+  }
+
+  if (done) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-[#2B145F] to-[#5C3AA8] p-4">
+        <Toaster position="top-center" richColors />
+        <Card className="w-full max-w-md border-none shadow-2xl rounded-3xl">
+          <CardContent className="p-8 text-center">
+            <div className="w-16 h-16 rounded-full bg-amber-100 flex items-center justify-center mx-auto mb-5"><EyeOff className="h-8 w-8 text-amber-500" /></div>
+            <h1 className="text-2xl font-bold text-[#2B145F] mb-2">Demande envoyée !</h1>
+            <p className="text-muted-foreground">Votre compte est en <b>attente de validation</b> par l'administrateur. Vous pourrez vous connecter une fois votre compte approuvé.</p>
+            <Button onClick={() => { setDone(false); setTab('login') }} className="mt-6 bg-[#5C3AA8] hover:bg-[#2B145F] rounded-full">Retour à la connexion</Button>
+            <a href="/" className="flex items-center justify-center gap-1 text-sm text-muted-foreground hover:text-[#5C3AA8] mt-4"><Home className="h-4 w-4" /> Retour au site</a>
+          </CardContent>
+        </Card>
+      </div>
+    )
   }
 
   return (
@@ -125,6 +143,23 @@ function ProfileEditor({ user, onLogout }) {
 
   const linesToArr = (s) => s.split('\n').map((x) => x.trim()).filter(Boolean)
 
+  const rs = p.reviewStatus || 'draft'
+  const submit = async () => {
+    setSaving(true)
+    try {
+      await api('me/alumni', { method: 'PUT', body: JSON.stringify(p) }) // save first
+      const d = await api('me/alumni/submit', { method: 'POST', body: JSON.stringify({}) })
+      setP(normalize(d.profile))
+      toast.success('Profil soumis pour validation')
+    } catch (e) { toast.error(e.message) } finally { setSaving(false) }
+  }
+  const RS = {
+    draft: { c: 'text-slate-500', bg: 'bg-slate-100', Icon: EyeOff, t: 'Brouillon', d: "Complétez votre profil puis soumettez-le pour validation." },
+    submitted: { c: 'text-blue-600', bg: 'bg-blue-100', Icon: Loader2, t: 'En attente de validation', d: "Votre profil a été soumis. L'administrateur va l'examiner." },
+    approved: { c: 'text-emerald-600', bg: 'bg-emerald-100', Icon: Eye, t: 'Approuvé & publié', d: 'Votre profil est visible sur le site public. Vos modifications restent en ligne.' },
+    rejected: { c: 'text-red-600', bg: 'bg-red-100', Icon: EyeOff, t: 'Refusé', d: p.adminNote ? `Motif : ${p.adminNote}` : 'Modifiez votre profil puis re-soumettez-le.' },
+  }[rs]
+
   return (
     <div className="min-h-screen bg-[#F8F9FC]">
       <Toaster position="top-center" richColors />
@@ -143,17 +178,23 @@ function ProfileEditor({ user, onLogout }) {
       </header>
 
       <div className="container py-8 max-w-3xl">
-        {/* Publish banner */}
+        {/* Validation status banner */}
         <Card className="border-none shadow-sm rounded-2xl mb-6">
-          <CardContent className="p-5 flex items-center justify-between gap-4">
+          <CardContent className="p-5 flex items-center justify-between gap-4 flex-wrap">
             <div className="flex items-center gap-3">
-              {p.published ? <Eye className="h-6 w-6 text-emerald-500" /> : <EyeOff className="h-6 w-6 text-amber-500" />}
+              <div className={`w-11 h-11 rounded-full ${RS.bg} flex items-center justify-center`}>
+                <RS.Icon className={`h-6 w-6 ${RS.c} ${rs === 'submitted' ? 'animate-spin' : ''}`} />
+              </div>
               <div>
-                <p className="font-semibold text-[#2B145F]">{p.published ? 'Profil publié' : 'Profil non publié'}</p>
-                <p className="text-sm text-muted-foreground">{p.published ? 'Votre profil est visible sur le site public.' : "Activez pour rendre votre profil visible sur le site."}</p>
+                <p className="font-semibold text-[#2B145F]">{RS.t}</p>
+                <p className="text-sm text-muted-foreground">{RS.d}</p>
               </div>
             </div>
-            <Switch checked={!!p.published} onCheckedChange={(v) => setField('published', v)} />
+            {(rs === 'draft' || rs === 'rejected') && (
+              <Button onClick={submit} disabled={saving} className="bg-[#5C3AA8] hover:bg-[#2B145F] rounded-full">
+                {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <>Soumettre pour validation</>}
+              </Button>
+            )}
           </CardContent>
         </Card>
 

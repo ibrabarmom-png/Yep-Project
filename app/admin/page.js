@@ -3,7 +3,8 @@
 import { useState, useEffect, useCallback } from 'react'
 import {
   LayoutDashboard, LogOut, Plus, Pencil, Trash2, Save, X, Loader2, Lock,
-  Calendar, Users, MessageSquareQuote, Images, Newspaper, BarChart3, MapPin
+  Calendar, Users, MessageSquareQuote, Images, Newspaper, BarChart3, MapPin,
+  Inbox, ShieldCheck, CheckCircle2, XCircle, MessageCircle, Clock, ExternalLink
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -18,7 +19,7 @@ const LOGO = 'https://customer-assets.emergentagent.com/job_aeec045d-df39-47ae-a
 
 const COLLECTIONS = [
   { key: 'editions', label: 'Éditions', icon: Calendar, template: { year: '', order: 1, title_fr: '', title_en: '', description_fr: '', description_en: '', objectives_fr: [], objectives_en: [], activities_fr: [], activities_en: [], results_fr: [], results_en: [], gallery: [], cover: '' } },
-  { key: 'alumni', label: 'Alumni & Projets', icon: Users, template: { name: '', photo: '', promotion: '', region: '', bio_fr: '', bio_en: '', socials: { instagram: '', linkedin: '', facebook: '', twitter: '' }, project: { name: '', domain: '', status: 'idea', website: '', video: '', description_fr: '', description_en: '', photos: [], results_fr: [], results_en: [] } } },
+  { key: 'alumni', label: 'Alumni & Projets', icon: Users, template: { name: '', photo: '', promotion: '', region: '', bio_fr: '', bio_en: '', socials: { instagram: '', linkedin: '', facebook: '', twitter: '' }, project: { name: '', domain: '', status: 'idea', website: '', video: '', description_fr: '', description_en: '', photos: [], results_fr: [], results_en: [] }, published: true, reviewStatus: 'approved' } },
   { key: 'testimonials', label: 'Témoignages', icon: MessageSquareQuote, template: { name: '', promotion: '', region: '', photo: '', text_fr: '', text_en: '' } },
   { key: 'gallery', label: 'Galerie', icon: Images, template: { type: 'photo', category: '', src: '', title_fr: '', title_en: '' } },
   { key: 'news', label: 'Actualités', icon: Newspaper, template: { category: '', date: '', image: '', title_fr: '', title_en: '', excerpt_fr: '', excerpt_en: '', content_fr: '', content_en: '' } },
@@ -50,7 +51,7 @@ const api = (path, opts = {}) =>
 
 export default function AdminPage() {
   const [user, setUser] = useState(null) // null=checking, false=guest, obj=auth
-  const [active, setActive] = useState('editions')
+  const [active, setActive] = useState('dashboard')
 
   useEffect(() => {
     api('auth/me').then((d) => setUser(d.user)).catch(() => setUser(false))
@@ -60,6 +61,12 @@ export default function AdminPage() {
     return <div className="min-h-screen flex items-center justify-center bg-[#F8F9FC]"><Loader2 className="h-8 w-8 animate-spin text-[#5C3AA8]" /></div>
   }
   if (!user) return <Login onSuccess={setUser} />
+
+  const SPECIAL = [
+    { key: 'dashboard', label: 'Tableau de bord', icon: LayoutDashboard },
+    { key: 'requests', label: 'Demandes de comptes', icon: Inbox },
+    { key: 'validation', label: 'Validation projets', icon: ShieldCheck },
+  ]
 
   return (
     <div className="min-h-screen bg-[#F8F9FC] flex">
@@ -71,6 +78,13 @@ export default function AdminPage() {
           <span className="font-bold">Admin</span>
         </div>
         <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
+          {SPECIAL.map((c) => (
+            <button key={c.key} onClick={() => setActive(c.key)}
+              className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${active === c.key ? 'bg-[#5C3AA8] text-white' : 'text-purple-100/70 hover:bg-white/10'}`}>
+              <c.icon className="h-4 w-4" /> {c.label}
+            </button>
+          ))}
+          <div className="pt-3 mt-2 border-t border-white/10 text-[10px] uppercase tracking-wider text-purple-200/40 px-3 pb-1">Contenu</div>
           {COLLECTIONS.map((c) => (
             <button key={c.key} onClick={() => setActive(c.key)}
               className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${active === c.key ? 'bg-[#5C3AA8] text-white' : 'text-purple-100/70 hover:bg-white/10'}`}>
@@ -88,7 +102,10 @@ export default function AdminPage() {
       </aside>
 
       <main className="flex-1 ml-64 p-8">
-        <CollectionManager collection={COLLECTIONS.find((c) => c.key === active)} />
+        {active === 'dashboard' ? <DashboardView />
+          : active === 'requests' ? <RequestsView />
+          : active === 'validation' ? <ValidationView />
+          : <CollectionManager collection={COLLECTIONS.find((c) => c.key === active)} />}
       </main>
     </div>
   )
@@ -258,5 +275,177 @@ function ItemEditor({ collection, item, onClose, onSaved }) {
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  )
+}
+
+
+// ---------------- DASHBOARD ----------------
+function DashboardView() {
+  const [d, setD] = useState(null)
+  useEffect(() => { api('admin/dashboard').then(setD).catch((e) => toast.error(e.message)) }, [])
+  if (!d) return <div className="flex justify-center py-20"><Loader2 className="h-8 w-8 animate-spin text-[#5C3AA8]" /></div>
+
+  const cards = [
+    { label: 'Alumni publiés', value: d.counts.alumniPublic, icon: Users, color: 'from-[#5C3AA8] to-[#7A5CC9]' },
+    { label: 'Alumni (total)', value: d.counts.alumniTotal, icon: Users, color: 'from-[#2B145F] to-[#5C3AA8]' },
+    { label: 'Comptes en attente', value: d.counts.pendingAccounts, icon: Inbox, color: 'from-amber-500 to-orange-500' },
+    { label: 'Projets à valider', value: d.counts.pendingProjects, icon: ShieldCheck, color: 'from-blue-500 to-indigo-500' },
+    { label: 'Messages contact', value: d.counts.contacts, icon: MessageCircle, color: 'from-emerald-500 to-teal-500' },
+  ]
+  return (
+    <div>
+      <h1 className="text-2xl font-bold text-[#2B145F] flex items-center gap-2 mb-1"><LayoutDashboard className="h-6 w-6 text-[#5C3AA8]" /> Tableau de bord</h1>
+      <p className="text-sm text-muted-foreground mb-6">Vue d'ensemble du programme YEP</p>
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-4 mb-8">
+        {cards.map((c, i) => (
+          <Card key={i} className="border-none shadow-sm rounded-2xl overflow-hidden">
+            <CardContent className="p-5">
+              <div className={`w-11 h-11 rounded-xl bg-gradient-to-br ${c.color} flex items-center justify-center mb-3`}><c.icon className="h-5 w-5 text-white" /></div>
+              <div className="text-3xl font-extrabold text-[#2B145F]">{c.value}</div>
+              <div className="text-xs text-muted-foreground mt-1">{c.label}</div>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+
+      <h2 className="font-bold text-[#2B145F] mb-3">Indicateurs d'impact</h2>
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-4 mb-8">
+        {d.impact.map((s) => (
+          <Card key={s.key} className="border-none shadow-sm rounded-2xl">
+            <CardContent className="p-5 text-center">
+              <div className="text-2xl font-extrabold text-[#5C3AA8]">{s.value?.toLocaleString('fr-FR')}{s.suffix}</div>
+              <div className="text-xs text-muted-foreground mt-1">{s.label_fr}</div>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+
+      <h2 className="font-bold text-[#2B145F] mb-3">Impact par région</h2>
+      <Card className="border-none shadow-sm rounded-2xl">
+        <CardContent className="p-0 overflow-hidden">
+          <table className="w-full text-sm">
+            <thead className="bg-[#F8F9FC] text-[#2B145F]"><tr>
+              <th className="text-left p-3 font-semibold">Région</th>
+              <th className="text-right p-3 font-semibold">Participants</th>
+              <th className="text-right p-3 font-semibold">Projets</th>
+              <th className="text-right p-3 font-semibold">Bénéficiaires</th>
+            </tr></thead>
+            <tbody>
+              {d.regions.map((r) => (
+                <tr key={r.name} className="border-t border-border">
+                  <td className="p-3 font-medium text-[#2B145F]">{r.name}</td>
+                  <td className="p-3 text-right">{r.participants}</td>
+                  <td className="p-3 text-right">{r.projects}</td>
+                  <td className="p-3 text-right">{r.beneficiaries?.toLocaleString('fr-FR')}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </CardContent>
+      </Card>
+    </div>
+  )
+}
+
+// ---------------- ACCOUNT REQUESTS ----------------
+const STATUS_BADGE = {
+  pending: { c: 'bg-amber-100 text-amber-700', t: 'En attente' },
+  approved: { c: 'bg-emerald-100 text-emerald-700', t: 'Approuvé' },
+  rejected: { c: 'bg-red-100 text-red-700', t: 'Refusé' },
+  info_requested: { c: 'bg-blue-100 text-blue-700', t: 'Infos demandées' },
+}
+
+function RequestsView() {
+  const [items, setItems] = useState([])
+  const [loading, setLoading] = useState(true)
+  const load = () => { setLoading(true); api('admin/requests').then(setItems).catch((e) => toast.error(e.message)).finally(() => setLoading(false)) }
+  useEffect(() => { load() }, [])
+
+  const act = async (id, action) => {
+    let note = ''
+    if (action === 'reject' || action === 'info') { note = prompt(action === 'reject' ? 'Motif du refus (optionnel) :' : 'Informations à demander :') ?? '' }
+    try { await api(`admin/requests/${id}/${action}`, { method: 'POST', body: JSON.stringify({ note }) }); toast.success('Mis à jour'); load() }
+    catch (e) { toast.error(e.message) }
+  }
+
+  if (loading) return <div className="flex justify-center py-20"><Loader2 className="h-8 w-8 animate-spin text-[#5C3AA8]" /></div>
+  const pending = items.filter((u) => u.status === 'pending')
+  return (
+    <div>
+      <h1 className="text-2xl font-bold text-[#2B145F] flex items-center gap-2 mb-1"><Inbox className="h-6 w-6 text-[#5C3AA8]" /> Demandes de comptes</h1>
+      <p className="text-sm text-muted-foreground mb-6">{pending.length} demande(s) en attente · {items.length} compte(s) alumni au total</p>
+      <div className="space-y-3">
+        {items.map((u) => {
+          const b = STATUS_BADGE[u.status] || STATUS_BADGE.pending
+          return (
+            <Card key={u.id} className="border-none shadow-sm rounded-2xl">
+              <CardContent className="p-4 flex items-center justify-between gap-4 flex-wrap">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h3 className="font-semibold text-[#2B145F]">{u.name || '(sans nom)'}</h3>
+                    <Badge className={`border-none ${b.c}`}>{b.t}</Badge>
+                  </div>
+                  <p className="text-sm text-muted-foreground">{u.email}</p>
+                  {u.adminNote && <p className="text-xs text-muted-foreground mt-1 italic">Note : {u.adminNote}</p>}
+                </div>
+                <div className="flex gap-2">
+                  <Button size="sm" onClick={() => act(u.id, 'approve')} className="bg-emerald-600 hover:bg-emerald-700 rounded-full"><CheckCircle2 className="h-4 w-4 mr-1" /> Approuver</Button>
+                  <Button size="sm" variant="outline" onClick={() => act(u.id, 'info')} className="rounded-full text-blue-600 border-blue-200"><MessageCircle className="h-4 w-4 mr-1" /> Infos</Button>
+                  <Button size="sm" variant="outline" onClick={() => act(u.id, 'reject')} className="rounded-full text-red-600 border-red-200"><XCircle className="h-4 w-4 mr-1" /> Refuser</Button>
+                </div>
+              </CardContent>
+            </Card>
+          )
+        })}
+        {items.length === 0 && <p className="text-center text-muted-foreground py-12">Aucune demande pour le moment.</p>}
+      </div>
+    </div>
+  )
+}
+
+// ---------------- PROJECT VALIDATION ----------------
+function ValidationView() {
+  const [items, setItems] = useState([])
+  const [loading, setLoading] = useState(true)
+  const load = () => { setLoading(true); api('admin/projects/pending').then(setItems).catch((e) => toast.error(e.message)).finally(() => setLoading(false)) }
+  useEffect(() => { load() }, [])
+
+  const act = async (id, action) => {
+    let note = ''
+    if (action === 'reject') note = prompt('Motif du rejet (optionnel) :') ?? ''
+    try { await api(`admin/projects/${id}/${action}`, { method: 'POST', body: JSON.stringify({ note }) }); toast.success(action === 'approve' ? 'Projet publié' : 'Projet rejeté'); load() }
+    catch (e) { toast.error(e.message) }
+  }
+
+  if (loading) return <div className="flex justify-center py-20"><Loader2 className="h-8 w-8 animate-spin text-[#5C3AA8]" /></div>
+  return (
+    <div>
+      <h1 className="text-2xl font-bold text-[#2B145F] flex items-center gap-2 mb-1"><ShieldCheck className="h-6 w-6 text-[#5C3AA8]" /> Validation des projets</h1>
+      <p className="text-sm text-muted-foreground mb-6">{items.length} projet(s) en attente de validation</p>
+      <div className="grid md:grid-cols-2 gap-4">
+        {items.map((a) => (
+          <Card key={a.id} className="border-none shadow-sm rounded-2xl overflow-hidden">
+            {a.photo && <img src={a.photo} alt="" className="w-full h-36 object-cover" />}
+            <CardContent className="p-5">
+              <div className="flex items-center gap-2 mb-1">
+                <h3 className="font-bold text-[#2B145F]">{a.name}</h3>
+                <Badge variant="outline" className="text-[#5C3AA8] border-[#5C3AA8]/30">{a.promotion || '—'}</Badge>
+              </div>
+              <p className="text-sm text-muted-foreground mb-2">{a.region}</p>
+              {a.project?.name && <p className="font-semibold text-[#2B145F] text-sm">Projet : {a.project.name} <span className="text-muted-foreground font-normal">({a.project.domain})</span></p>}
+              <p className="text-sm text-muted-foreground line-clamp-3 mt-1">{a.project?.description_fr}</p>
+              {a.project?.photos?.length > 0 && (
+                <div className="flex gap-2 mt-3">{a.project.photos.slice(0, 4).map((p, i) => <img key={i} src={p} alt="" className="w-14 h-14 object-cover rounded-lg" />)}</div>
+              )}
+              <div className="flex gap-2 mt-4">
+                <Button size="sm" onClick={() => act(a.id, 'approve')} className="bg-emerald-600 hover:bg-emerald-700 rounded-full flex-1"><CheckCircle2 className="h-4 w-4 mr-1" /> Approuver & publier</Button>
+                <Button size="sm" variant="outline" onClick={() => act(a.id, 'reject')} className="rounded-full text-red-600 border-red-200"><XCircle className="h-4 w-4 mr-1" /> Rejeter</Button>
+              </div>
+            </CardContent>
+          </Card>
+        ))}
+        {items.length === 0 && <p className="text-center text-muted-foreground py-12 md:col-span-2">Aucun projet en attente de validation.</p>}
+      </div>
+    </div>
   )
 }
