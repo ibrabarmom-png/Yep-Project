@@ -950,6 +950,9 @@ function FooterSection({ t, navItems, scrollTo }) {
           © {new Date().getFullYear()} YEP Niger — Youth Empowerment Project. {t.footer.rights}
           <a href="/admin" className="ml-2 text-purple-200/40 hover:text-white transition-colors">· Admin</a>
         </div>
+        <div className="text-center text-xs text-purple-200/50 mt-3">
+          Réalisé avec excellence par <span className="font-semibold text-[#C9B6F0]">Oasis</span>
+        </div>
       </div>
     </footer>
   )
