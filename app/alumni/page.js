@@ -1,6 +1,7 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+// Modification : ajout de useRef pour les références aux inputs de fichiers (photo, photos projet, vidéo)
+import { useState, useEffect, useCallback, useRef } from 'react'
 import {
   Loader2, LogOut, Save, UserPlus, LogIn, Home, Eye, EyeOff, ExternalLink, Image as ImageIcon, Rocket, User
 } from 'lucide-react'
@@ -14,6 +15,7 @@ import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/components/ui/select'
 import { toast, Toaster } from 'sonner'
+import { Dialog, DialogContent, DialogTitle, DialogDescription, DialogFooter, DialogClose } from '@/components/ui/dialog'
 
 const LOGO = 'https://customer-assets.emergentagent.com/job_aeec045d-df39-47ae-a9e0-527869aea184/artifacts/57bknvq4_Screenshot%202026-06-19%2015.32.05.png'
 const REGIONS = ['Agadez', 'Diffa', 'Dosso', 'Maradi', 'Niamey', 'Tahoua', 'Tillabéri', 'Zinder']
@@ -115,8 +117,169 @@ function AuthScreen({ onSuccess }) {
 function ProfileEditor({ user, onLogout }) {
   const [p, setP] = useState(null)
   const [saving, setSaving] = useState(false)
+  // Nouvel état : fichier de la photo de profil sélectionné (pour suppression ultérieure)
+  const [photoFile, setPhotoFile] = useState(null)
+  // Nouvel état : aperçu base64 de la photo de profil
+  const [photoPreview, setPhotoPreview] = useState(p?.photo || null)
+  // Nouvel état : modal de recadrage de la photo de profil (ouverte/fermée)
+  const [cropOpen, setCropOpen] = useState(false)
+  // Nouvel état : data URL de l'image en cours de recadrage dans la modal
+  const [cropSrc, setCropSrc] = useState(null)
+  // Nouvel état : fichiers photos du projet sélectionnés
+  const [projectPhotoFiles, setProjectPhotoFiles] = useState([])
+  // Nouvel état : aperçus base64 des photos du projet
+  const [projectPhotoPreviews, setProjectPhotoPreviews] = useState(p?.project?.photos || [])
+  // Référence vers l'input file des photos du projet (pour déclencher le clic depuis le bouton)
+  const projectFileInputRef = useRef(null)
+  // Nouvel état : fichier de la vidéo du projet sélectionné
+  const [projectVideoFile, setProjectVideoFile] = useState(null)
+  // Nouvel état : aperçu base64 de la vidéo du projet
+  const [projectVideoPreview, setProjectVideoPreview] = useState(p?.project?.video || null)
+  // Référence vers l'input file de la vidéo du projet (pour déclencher le clic depuis le bouton)
+  const projectVideoInputRef = useRef(null)
+  // Flag pour éviter les boucles infinies lors de la traduction automatique
+  const [translating, setTranslating] = useState(false)
+  // Référence pour le debounce des champs de biographie
+  const bioDebounceRef = useRef(null)
+  // États bruts (chaîne) pour les zones de texte Résultats obtenus — évite le saut de curseur des inputs contrôlés
+  const [resultsFrText, setResultsFrText] = useState((p?.project?.results_fr || []).join('\n'))
+  const [resultsEnText, setResultsEnText] = useState((p?.project?.results_en || []).join('\n'))
+  const resultsFrRef = useRef(null)
+  const resultsEnRef = useRef(null)
+  // États bruts (chaîne) pour les zones de texte Description — évite le saut de curseur des inputs contrôlés
+  const [descriptionFrText, setDescriptionFrText] = useState(p?.project?.description_fr || '')
+  const [descriptionEnText, setDescriptionEnText] = useState(p?.project?.description_en || '')
+  const descriptionFrRef = useRef(null)
+  const descriptionEnRef = useRef(null)
 
-  useEffect(() => { api('me/alumni').then((d) => setP(normalize(d.profile))).catch((e) => toast.error(e.message)) }, [])
+  // Convertit un fichier en data URL (base64) pour stockage/aperçu
+  const toDataUrl = useCallback((file) => new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(reader.result)
+    reader.onerror = reject
+    reader.readAsDataURL(file)
+  }), [])
+
+  useEffect(() => { api('me/alumni').then((d) => { setP(normalize(d.profile)); setPhotoPreview(d.profile.photo || null); setProjectPhotoPreviews(d.profile.project?.photos || []); setProjectVideoPreview(d.profile.project?.video || null) }).catch((e) => toast.error(e.message)) }, [])
+
+  useEffect(() => {
+    return () => clearTimeout(bioDebounceRef.current)
+  }, [])
+
+  // Traduction automatique via l'API gratuite Google Translate (sans clé API requise)
+  const translateText = async (text, targetLang) => {
+    if (!text || text.trim().length === 0) return ''
+    try {
+      const res = await fetch(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${targetLang}&dt=t&q=${encodeURIComponent(text)}`)
+      const data = await res.json()
+      return data[0].map((part) => part[0]).join('')
+    } catch (e) {
+      toast.error('Traduction indisponible')
+      return ''
+    }
+  }
+
+  // Gestion du changement du champ Biographie (FR) avec traduction automatique vers l'EN
+  const handleBioFrChange = (e) => {
+    const val = e.target.value
+    setField('bio_fr', val)
+    if (translating) return
+    clearTimeout(bioDebounceRef.current)
+    bioDebounceRef.current = setTimeout(async () => {
+      if (!val) { setField('bio_en', ''); return }
+      setTranslating(true)
+      const translated = await translateText(val, 'en')
+      setField('bio_en', translated)
+      setTranslating(false)
+    }, 800)
+  }
+
+  // Gestion du changement du champ Biographie (EN) avec traduction automatique vers le FR
+  const handleBioEnChange = (e) => {
+    const val = e.target.value
+    setField('bio_en', val)
+    if (translating) return
+    clearTimeout(bioDebounceRef.current)
+    bioDebounceRef.current = setTimeout(async () => {
+      if (!val) { setField('bio_fr', ''); return }
+      setTranslating(true)
+      const translated = await translateText(val, 'fr')
+      setField('bio_fr', translated)
+      setTranslating(false)
+    }, 800)
+  }
+
+  // Gestion du changement du champ Résultats obtenus (FR) avec traduction automatique vers l'EN
+  const handleResultsFrChange = (e) => {
+    const val = e.target.value
+    setResultsFrText(val)
+    if (translating) return
+    clearTimeout(bioDebounceRef.current)
+    bioDebounceRef.current = setTimeout(async () => {
+      if (!val) { setResultsEnText(''); setProj('results_fr', []); setProj('results_en', []); if (resultsEnRef.current) resultsEnRef.current.value = ''; return }
+      setTranslating(true)
+      const translated = await translateText(val, 'en')
+      setResultsEnText(translated)
+      if (resultsEnRef.current) resultsEnRef.current.value = translated
+      setProj('results_fr', linesToArr(val))
+      setProj('results_en', linesToArr(translated))
+      setTranslating(false)
+    }, 800)
+  }
+
+  // Gestion du changement du champ Résultats obtenus (EN) avec traduction automatique vers le FR
+  const handleResultsEnChange = (e) => {
+    const val = e.target.value
+    setResultsEnText(val)
+    if (translating) return
+    clearTimeout(bioDebounceRef.current)
+    bioDebounceRef.current = setTimeout(async () => {
+      if (!val) { setResultsFrText(''); setProj('results_fr', []); setProj('results_en', []); if (resultsFrRef.current) resultsFrRef.current.value = ''; return }
+      setTranslating(true)
+      const translated = await translateText(val, 'fr')
+      setResultsFrText(translated)
+      if (resultsFrRef.current) resultsFrRef.current.value = translated
+      setProj('results_fr', linesToArr(translated))
+      setProj('results_en', linesToArr(val))
+      setTranslating(false)
+    }, 800)
+  }
+
+  // Gestion du changement du champ Description (FR) avec traduction automatique vers l'EN
+  const handleDescriptionFrChange = (e) => {
+    const val = e.target.value
+    setDescriptionFrText(val)
+    if (translating) return
+    clearTimeout(bioDebounceRef.current)
+    bioDebounceRef.current = setTimeout(async () => {
+      if (!val) { setDescriptionEnText(''); setProj('description_fr', ''); setProj('description_en', ''); if (descriptionEnRef.current) descriptionEnRef.current.value = ''; return }
+      setTranslating(true)
+      const translated = await translateText(val, 'en')
+      setDescriptionEnText(translated)
+      if (descriptionEnRef.current) descriptionEnRef.current.value = translated
+      setProj('description_fr', val)
+      setProj('description_en', translated)
+      setTranslating(false)
+    }, 800)
+  }
+
+  // Gestion du changement du champ Description (EN) avec traduction automatique vers le FR
+  const handleDescriptionEnChange = (e) => {
+    const val = e.target.value
+    setDescriptionEnText(val)
+    if (translating) return
+    clearTimeout(bioDebounceRef.current)
+    bioDebounceRef.current = setTimeout(async () => {
+      if (!val) { setDescriptionFrText(''); setProj('description_fr', ''); setProj('description_en', ''); if (descriptionFrRef.current) descriptionFrRef.current.value = ''; return }
+      setTranslating(true)
+      const translated = await translateText(val, 'fr')
+      setDescriptionFrText(translated)
+      if (descriptionFrRef.current) descriptionFrRef.current.value = translated
+      setProj('description_fr', translated)
+      setProj('description_en', val)
+      setTranslating(false)
+    }, 800)
+  }
 
   const normalize = (x) => ({
     ...x,
@@ -153,6 +316,15 @@ function ProfileEditor({ user, onLogout }) {
       toast.success('Profil soumis pour validation')
     } catch (e) { toast.error(e.message) } finally { setSaving(false) }
   }
+
+  // Confirme le recadrage de la photo de profil : applique l'aperçu recadré et met à jour le champ photo du profil
+  const handleCropConfirm = (dataUrl) => {
+    setPhotoPreview(dataUrl)
+    setField('photo', dataUrl)
+    setCropOpen(false)
+    setCropSrc(null)
+  }
+
   const RS = {
     draft: { c: 'text-slate-500', bg: 'bg-slate-100', Icon: EyeOff, t: 'Brouillon', d: "Complétez votre profil puis soumettez-le pour validation." },
     submitted: { c: 'text-blue-600', bg: 'bg-blue-100', Icon: Loader2, t: 'En attente de validation', d: "Votre profil a été soumis. L'administrateur va l'examiner." },
@@ -204,12 +376,42 @@ function ProfileEditor({ user, onLogout }) {
             <h2 className="text-lg font-bold text-[#2B145F] flex items-center gap-2 mb-5"><User className="h-5 w-5 text-[#5C3AA8]" /> Mon profil</h2>
             <div className="flex flex-col sm:flex-row gap-5">
               <div className="shrink-0">
-                <div className="w-28 h-28 rounded-2xl bg-[#F8F9FC] border border-border overflow-hidden flex items-center justify-center">
-                  {p.photo ? <img src={p.photo} alt="" className="w-full h-full object-cover" /> : <ImageIcon className="h-8 w-8 text-muted-foreground" />}
+                {/* === MODIFICATION : Champ photo de profil ===
+                    Ancien champ : champ texte URL + cadre carré w-28 h-28
+                    Nouveau champ : cadre circulaire avec upload depuis le téléphone (capture="environment"),
+                    aperçu immédiat en base64, bouton de suppression ✕ === */}
+                <div className="relative w-28 h-28 rounded-full bg-[#F8F9FC] border border-border overflow-hidden flex items-center justify-center">
+                  {photoPreview ? (
+                    <img src={photoPreview} alt="" className="w-full h-full object-cover" />
+                  ) : (
+                    <ImageIcon className="h-8 w-8 text-muted-foreground" />
+                  )}
+                    <label className="absolute inset-0 flex items-center justify-center bg-black/40 hover:bg-black/60 transition-opacity opacity-0 group-hover:opacity-100 cursor-pointer">
+                      <input type="file" accept="image/*" capture="environment" className="absolute inset-0 w-full h-full opacity-0 cursor-pointer" onChange={(e) => {
+                        const file = e.target.files?.[0]
+                        if (!file) return
+                        setPhotoFile(file)
+                        toDataUrl(file).then((url) => {
+                          // === MODIFICATION : on ouvre le recadrage au lieu d'appliquer l'aperçu directement ===
+                          setCropSrc(url)
+                          setCropOpen(true)
+                        })
+                      }} />
+                    <div className="w-8 h-8 rounded-full bg-[#5C3AA8] flex items-center justify-center text-white shadow-lg">
+                      <ImageIcon className="h-5 w-5" />
+                    </div>
+                  </label>
+                  {photoFile && (
+                    <button onClick={() => { setPhotoFile(null); setPhotoPreview(null); setField('photo', '') }} className="absolute -top-2 -right-2 bg-red-500 text-white rounded-full p-1 hover:bg-red-600 transition-colors text-xs">
+                      ✕
+                    </button>
+                  )}
                 </div>
+                <p className="text-xs text-muted-foreground mt-2 text-center">
+                  Choisissez une photo depuis votre téléphone
+                </p>
               </div>
               <div className="flex-1 space-y-4">
-                <div><Label className="mb-1.5 block">Photo (URL)</Label><Input value={p.photo || ''} onChange={(e) => setField('photo', e.target.value)} placeholder="https://..." /></div>
                 <div className="grid sm:grid-cols-2 gap-4">
                   <div><Label className="mb-1.5 block">Nom complet</Label><Input value={p.name || ''} onChange={(e) => setField('name', e.target.value)} /></div>
                   <div><Label className="mb-1.5 block">Promotion</Label><Input value={p.promotion || ''} onChange={(e) => setField('promotion', e.target.value)} placeholder="2025" /></div>
@@ -224,8 +426,11 @@ function ProfileEditor({ user, onLogout }) {
               </div>
             </div>
             <div className="grid sm:grid-cols-2 gap-4 mt-4">
-              <div><Label className="mb-1.5 block">Biographie (FR)</Label><Textarea rows={3} value={p.bio_fr || ''} onChange={(e) => setField('bio_fr', e.target.value)} /></div>
-              <div><Label className="mb-1.5 block">Biographie (EN)</Label><Textarea rows={3} value={p.bio_en || ''} onChange={(e) => setField('bio_en', e.target.value)} /></div>
+              {/* === MODIFICATION : Champs biographie avec traduction automatique ===
+                  Quand l'utilisateur écrit dans un champ, l'autre se remplit automatiquement
+                  avec la traduction via l'API Google Translate (debounce 800ms) === */}
+              <div><Label className="mb-1.5 block">Biographie (FR)</Label><Textarea rows={3} value={p.bio_fr || ''} onChange={handleBioFrChange} /></div>
+              <div><Label className="mb-1.5 block">Biographie (EN)</Label><Textarea rows={3} value={p.bio_en || ''} onChange={handleBioEnChange} /></div>
             </div>
             <div className="grid sm:grid-cols-2 gap-4 mt-4">
               <div><Label className="mb-1.5 block">Instagram</Label><Input value={p.socials.instagram || ''} onChange={(e) => setSocial('instagram', e.target.value)} placeholder="https://instagram.com/..." /></div>
@@ -258,21 +463,114 @@ function ProfileEditor({ user, onLogout }) {
               </div>
               <div><Label className="mb-1.5 block">Site web</Label><Input value={p.project.website || ''} onChange={(e) => setProj('website', e.target.value)} placeholder="https://..." /></div>
             </div>
-            <div className="mt-4"><Label className="mb-1.5 block">Vidéo (lien d'intégration YouTube, ex: https://www.youtube.com/embed/ID)</Label><Input value={p.project.video || ''} onChange={(e) => setProj('video', e.target.value)} /></div>
+            <div className="mt-4">
+              {/* === MODIFICATION : Champ vidéo du projet ===
+                  Ancien champ : champ texte URL uniquement
+                  Nouveau champ : bouton d'import de vidéo depuis le téléphone (accept="video/*")
+                  OU champ texte pour lien YouTube, avec aperçu immédiat (balise <video> ou <iframe>) === */}
+              <Label className="mb-1 block text-sm font-medium">Vidéo du projet</Label>
+              <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-center">
+                <div className="relative shrink-0">
+                  <input
+                    ref={projectVideoInputRef}
+                    type="file"
+                    accept="video/*"
+                    className="sr-only"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0]
+                      if (!file) return
+                      setProjectVideoFile(file)
+                      toDataUrl(file).then((url) => {
+                        setProjectVideoPreview(url)
+                        setProj('video', url)
+                      })
+                    }}
+                  />
+                  <Button variant="outline" size="sm" className="bg-[#5C3AA8] text-white hover:bg-[#2B145F] rounded-full px-4 py-2 text-sm font-semibold" onClick={() => projectVideoInputRef.current?.click()}>
+                    + Importer une vidéo
+                  </Button>
+                  {projectVideoFile && (
+                    <button onClick={() => { setProjectVideoFile(null); setProjectVideoPreview(null); setProj('video', '') }} className="absolute -top-2 -right-2 bg-red-500 text-white rounded-full p-1 hover:bg-red-600 transition-colors text-xs">
+                      ✕
+                    </button>
+                  )}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <Input value={p.project.video || ''} onChange={(e) => { setProjectVideoFile(null); setProjectVideoPreview(null); setProj('video', e.target.value) }} placeholder="ou lien YouTube (ex: https://www.youtube.com/embed/ID)" className="text-sm" />
+                </div>
+              </div>
+              {(projectVideoPreview || p.project.video) && !projectVideoPreview?.startsWith('data:') && (
+                <div className="mt-2 aspect-video rounded-xl overflow-hidden bg-[#F8F9FC] flex items-center justify-center">
+                  <iframe src={p.project.video} title="video projet" className="w-full h-full" allowFullScreen />
+                </div>
+              )}
+              {projectVideoPreview?.startsWith('data:') && (
+                <div className="mt-2 aspect-video rounded-xl overflow-hidden bg-[#F8F9FC]">
+                  <video src={projectVideoPreview} className="w-full h-full object-cover" controls />
+                </div>
+              )}
+              <p className="text-xs text-muted-foreground mt-2">
+                Choisissez une vidéo depuis votre téléphone ou collez un lien d'intégration YouTube.
+              </p>
+            </div>
             <div className="grid sm:grid-cols-2 gap-4 mt-4">
-              <div><Label className="mb-1.5 block">Description (FR)</Label><Textarea rows={3} value={p.project.description_fr || ''} onChange={(e) => setProj('description_fr', e.target.value)} /></div>
-              <div><Label className="mb-1.5 block">Description (EN)</Label><Textarea rows={3} value={p.project.description_en || ''} onChange={(e) => setProj('description_en', e.target.value)} /></div>
+              <div><Label className="mb-1.5 block">Description (FR)</Label><Textarea rows={3} ref={descriptionFrRef} defaultValue={descriptionFrText} onChange={handleDescriptionFrChange} /></div>
+              <div><Label className="mb-1.5 block">Description (EN)</Label><Textarea rows={3} ref={descriptionEnRef} defaultValue={descriptionEnText} onChange={handleDescriptionEnChange} /></div>
             </div>
             <div className="mt-4">
-              <Label className="mb-1.5 block">Photos du projet (une URL par ligne)</Label>
-              <Textarea rows={3} value={(p.project.photos || []).join('\n')} onChange={(e) => setProj('photos', linesToArr(e.target.value))} placeholder="https://...&#10;https://..." />
+              {/* === MODIFICATION : Champ photos du projet ===
+                  Ancien champ : textarea "une URL par ligne"
+                  Nouveau champ : sélecteur multi-fichiers (multiple) avec prévisualisation
+                  des photos, ajout de plusieurs photos d'un coup, suppression unitaire === */}
+              <Label className="mb-1 block text-sm font-medium">Photos du projet</Label>
+              <div className="flex items-end gap-2">
+                <input
+                  ref={projectFileInputRef}
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  className="sr-only"
+                  onChange={(e) => {
+                    const files = Array.from(e.target.files || [])
+                    if (files.length === 0) return
+                    setProjectPhotoFiles((prev) => [...prev, ...files])
+                    Promise.all(files.map(toDataUrl)).then((urls) => {
+                      setProjectPhotoPreviews((prev) => [...prev, ...urls])
+                      setProj('photos', [...(p.project.photos || []), ...urls])
+                    })
+                  }}
+                />
+                <Button variant="outline" size="sm" className="bg-[#5C3AA8] text-white hover:bg-[#2B145F] rounded-full px-4 py-2 text-sm font-semibold" onClick={() => projectFileInputRef.current?.click()}>
+                  + Ajouter des photos
+                </Button>
+              </div>
               {(p.project.photos || []).length > 0 && (
-                <div className="flex gap-2 mt-2 flex-wrap">{p.project.photos.map((ph, i) => <img key={i} src={ph} alt="" className="w-16 h-16 object-cover rounded-lg" />)}</div>
+                <div className="flex gap-2 mt-3 flex-wrap">
+                  {(p.project.photos || []).map((ph, i) => (
+                    <div key={i} className="relative group">
+                      <img src={ph} alt="" className="w-20 h-20 object-cover rounded-lg border border-border" />
+                      <button
+                        onClick={() => {
+                          const photos = [...(p.project.photos || [])]
+                          photos.splice(i, 1)
+                          setProj('photos', photos)
+                        }}
+                        className="absolute -top-1 -right-1 bg-red-500 text-white rounded-full p-1 hover:bg-red-600 transition-colors text-xs opacity-0 group-hover:opacity-100"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  ))}
+                </div>
               )}
+              <p className="text-xs text-muted-foreground mt-2">
+                Sélectionnez plusieurs photos depuis votre téléphone.
+              </p>
             </div>
             <div className="grid sm:grid-cols-2 gap-4 mt-4">
-              <div><Label className="mb-1.5 block">Résultats obtenus (FR) — une ligne par résultat</Label><Textarea rows={3} value={(p.project.results_fr || []).join('\n')} onChange={(e) => setProj('results_fr', linesToArr(e.target.value))} /></div>
-              <div><Label className="mb-1.5 block">Résultats obtenus (EN) — une ligne par résultat</Label><Textarea rows={3} value={(p.project.results_en || []).join('\n')} onChange={(e) => setProj('results_en', linesToArr(e.target.value))} /></div>
+              {/* === MODIFICATION : Champs Résultats obtenus avec traduction automatique === */}
+              <div><Label className="mb-1.5 block">Résultats obtenus (FR) — une ligne par résultat</Label><Textarea rows={3} ref={resultsFrRef} defaultValue={resultsFrText} onChange={handleResultsFrChange} /></div>
+              <div><Label className="mb-1.5 block">Résultats obtenus (EN) — une ligne par résultat</Label><Textarea rows={3} ref={resultsEnRef} defaultValue={resultsEnText} onChange={handleResultsEnChange} /></div>
             </div>
           </CardContent>
         </Card>
@@ -282,7 +580,168 @@ function ProfileEditor({ user, onLogout }) {
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <><Save className="h-4 w-4 mr-1" /> Enregistrer mon profil</>}
           </Button>
         </div>
+        {/* === MODIFICATION : Modal de recadrage de la photo de profil (s'ouvre après sélection d'une image) === */}
+        <PhotoCropModal
+          open={cropOpen}
+          src={cropSrc}
+          onConfirm={handleCropConfirm}
+          onCancel={() => setCropOpen(false)}
+        />
       </div>
     </div>
+  )
+}
+
+function PhotoCropModal({ open, src, onConfirm, onCancel }) {
+  // États locaux du recadrage : position (déplacement), zoom et image courante à recadrer
+  const [pos, setPos] = useState({ x: 0, y: 0 })
+  const [scale, setScale] = useState(1)
+  const [currentSrc, setCurrentSrc] = useState(null)
+  const posRef = useRef({ x: 0, y: 0 })
+  const draggingRef = useRef(false)
+  const startRef = useRef({ x: 0, y: 0, clientX: 0, clientY: 0 })
+  // Dimensions de l'image courante (pour calculer l'auto-fit après chaque recadrage)
+  const imgDimRef = useRef({ w: 0, h: 0 })
+
+  const CROP = 400      // taille logique du canvas de capture (px)
+  const DISPLAY = 192   // taille d'affichage CSS du cercle (w-48 = 192px)
+  const FACTOR = CROP / DISPLAY // traduit les coordonnées d'affichage vers le canvas
+
+  // Charger les dimensions de l'image courante dès qu'elle change
+  useEffect(() => {
+    if (!currentSrc) return
+    const img = new Image()
+    img.src = currentSrc
+    img.onload = () => { imgDimRef.current = { w: img.width, h: img.height } }
+  }, [currentSrc])
+
+  // Quand une nouvelle image arrive depuis le parent (sélection ou après recadrage), l'initialiser
+  useEffect(() => {
+    if (src && src !== currentSrc) setCurrentSrc(src)
+  }, [src])
+
+  // Quand la modal s'ouvre ou que l'image change : recentrer et ajuster le zoom pour remplir le cercle (auto-fit)
+  useEffect(() => {
+    if (open && currentSrc && imgDimRef.current.w > 0 && imgDimRef.current.h > 0) {
+      const { w, h } = imgDimRef.current
+      const scaleFit = Math.max(DISPLAY / w, DISPLAY / h) // cover : l'image remplit le cercle
+      setScale(scaleFit)
+      setPos({ x: 0, y: 0 })
+      posRef.current = { x: 0, y: 0 }
+    }
+  }, [open, currentSrc])
+
+  // Début du glissement de l'image pour la repositionner dans le cadre circulaire
+  const startDrag = (e) => {
+    e.preventDefault()
+    draggingRef.current = true
+    startRef.current = { x: posRef.current.x, y: posRef.current.y, clientX: e.clientX, clientY: e.clientY }
+  }
+
+  const handleMove = (e) => {
+    if (!draggingRef.current) return
+    const dx = e.clientX - startRef.current.clientX
+    const dy = e.clientY - startRef.current.clientY
+    const newPos = { x: posRef.current.x + dx, y: posRef.current.y + dy }
+    posRef.current = newPos
+    setPos(newPos)
+    startRef.current.clientX = e.clientX
+    startRef.current.clientY = e.clientY
+  }
+
+  const endDrag = () => { draggingRef.current = false }
+
+  useEffect(() => {
+    window.addEventListener('mousemove', handleMove)
+    window.addEventListener('mouseup', endDrag)
+    return () => {
+      window.removeEventListener('mousemove', handleMove)
+      window.removeEventListener('mouseup', endDrag)
+    }
+  }, [])
+
+  // Applique le recadrage courant (pos/scale) sur un canvas 400x400 et met à jour currentSrc.
+  // Le canvas utilise le même facteur FACTOR que l'affichage CSS => résultat identique à l'aperçu.
+  const applyCrop = () => {
+    const canvas = document.createElement('canvas')
+    canvas.width = CROP
+    canvas.height = CROP
+    const ctx = canvas.getContext('2d')
+    const img = new Image()
+    img.src = currentSrc
+    img.onload = () => {
+      const drawW = img.width * scale * FACTOR
+      const drawH = img.height * scale * FACTOR
+      const dx = CROP / 2 + pos.x * FACTOR - drawW / 2
+      const dy = CROP / 2 + pos.y * FACTOR - drawH / 2
+      ctx.drawImage(img, dx, dy, drawW, drawH)
+      const result = canvas.toDataURL('image/jpeg', 0.9)
+      setCurrentSrc(result)
+      // Après recadrage, l'image fait 400x400. Mettre à jour les dimensions pour l'auto-fit suivant.
+      imgDimRef.current = { w: CROP, h: CROP }
+      // Le useEffect [open, currentSrc] va alors recalculer scale (auto-fit) et recentrer pos.
+    }
+  }
+
+  // Valide définitivement : ferme la modal et renvoie l'image recadrée au parent
+  const finish = () => {
+    onConfirm(currentSrc)
+  }
+
+  if (!open) return null
+
+  return (
+    <Dialog open={open} onOpenChange={onCancel}>
+      <DialogContent className="p-0 bg-[#F8F9FC] max-w-md w-full">
+        <div className="flex items-center justify-between mb-3">
+          <DialogTitle className="text-lg">Recadrer votre photo de profil</DialogTitle>
+          <DialogClose className="absolute right-3 top-3 rounded-sm opacity-70 hover:opacity-100">✕</DialogClose>
+        </div>
+        <DialogDescription className="text-sm text-muted-foreground mb-4">
+          Déplacez l'image, ajustez le zoom, puis validez. Vous pouvez recadrer autant de fois que nécessaire.
+        </DialogDescription>
+        {/* Zone de prévisualisation circulaire simulant le rendu final (cercle masquant l'image) */}
+        <div className="w-48 h-48 rounded-full bg-white border-2 border-border overflow-hidden mx-auto mb-6 relative shadow-lg">
+          <img
+            src={currentSrc}
+            alt=""
+            style={{
+              position: 'absolute',
+              top: '50%',
+              left: '50%',
+              transform: `translate(${pos.x}px, ${pos.y}px) scale(${scale})`,
+              maxWidth: 'none',
+              cursor: 'grab',
+              userSelect: 'none',
+              WebkitUserSelect: 'none',
+            }}
+            onMouseDown={startDrag}
+          />
+        </div>
+        {/* Contrôle du zoom */}
+        <div className="space-y-3 mb-6">
+          <div className="flex items-center justify-between">
+            <span className="text-xs text-muted-foreground">Zoom</span>
+            <span className="text-xs font-medium">{Math.round(scale * 100)}%</span>
+          </div>
+          <input
+            type="range"
+            min="0.5"
+            max="4"
+            step="0.1"
+            value={scale}
+            onChange={(e) => setScale(parseFloat(e.target.value))}
+            className="w-full accent-[#5C3AA8]"
+          />
+        </div>
+        <DialogFooter className="flex flex-col sm:flex-row gap-2">
+          {/* Valide ce recadrage : met à jour l'aperçu et reste ouvert pour un nouveau recadrage si besoin */}
+          <Button variant="outline" onClick={applyCrop} className="w-full sm:w-auto">Valider ce recadrage</Button>
+          {/* Ferme la modal et enregistre l'image recadrée dans le profil */}
+          <Button onClick={finish} className="w-full sm:w-auto bg-[#5C3AA8] hover:bg-[#2B145F]">Terminer et enregistrer</Button>
+          <Button variant="outline" onClick={onCancel} className="w-full sm:w-auto">Annuler</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }

@@ -52,10 +52,27 @@ const api = (path, opts = {}) =>
 export default function AdminPage() {
   const [user, setUser] = useState(null) // null=checking, false=guest, obj=auth
   const [active, setActive] = useState('dashboard')
+  // === MODIFICATION : compteurs de notifications (demandes de comptes + projets en attente) ===
+  const [notifs, setNotifs] = useState({ pendingAccounts: 0, pendingProjects: 0 })
 
   useEffect(() => {
     api('auth/me').then((d) => setUser(d.user)).catch(() => setUser(false))
   }, [])
+
+  // === MODIFICATION : charge les compteurs de notifications depuis le tableau de bord ===
+  const refreshNotifs = useCallback(async () => {
+    try {
+      const d = await api('admin/dashboard')
+      setNotifs({
+        pendingAccounts: d.counts?.pendingAccounts ?? 0,
+        pendingProjects: d.counts?.pendingProjects ?? 0,
+      })
+    } catch (e) { /* silencieux en cas d'erreur */ }
+  }, [])
+
+  useEffect(() => {
+    refreshNotifs()
+  }, [refreshNotifs])
 
   if (user === null) {
     return <div className="min-h-screen flex items-center justify-center bg-[#F8F9FC]"><Loader2 className="h-8 w-8 animate-spin text-[#5C3AA8]" /></div>
@@ -78,12 +95,18 @@ export default function AdminPage() {
           <span className="font-bold">Admin</span>
         </div>
         <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
-          {SPECIAL.map((c) => (
-            <button key={c.key} onClick={() => setActive(c.key)}
-              className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${active === c.key ? 'bg-[#5C3AA8] text-white' : 'text-purple-100/70 hover:bg-white/10'}`}>
-              <c.icon className="h-4 w-4" /> {c.label}
-            </button>
-          ))}
+          {SPECIAL.map((c) => {
+            // === MODIFICATION : badge de notification sur Demandes de comptes et Validation projets ===
+            let badge = null
+            if (c.key === 'requests') badge = <Badge variant="destructive" className="ml-auto px-2 py-0.5 text-[10px]">{notifs.pendingAccounts || 0}</Badge>
+            if (c.key === 'validation') badge = <Badge variant="destructive" className="ml-auto px-2 py-0.5 text-[10px]">{notifs.pendingProjects || 0}</Badge>
+            return (
+              <button key={c.key} onClick={() => setActive(c.key)}
+                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${active === c.key ? 'bg-[#5C3AA8] text-white' : 'text-purple-100/70 hover:bg-white/10'}`}>
+                <c.icon className="h-4 w-4" /> {c.label}{badge}
+              </button>
+            )
+          })}
           <div className="pt-3 mt-2 border-t border-white/10 text-[10px] uppercase tracking-wider text-purple-200/40 px-3 pb-1">Contenu</div>
           {COLLECTIONS.map((c) => (
             <button key={c.key} onClick={() => setActive(c.key)}
@@ -103,8 +126,8 @@ export default function AdminPage() {
 
       <main className="flex-1 ml-64 p-8">
         {active === 'dashboard' ? <DashboardView />
-          : active === 'requests' ? <RequestsView />
-          : active === 'validation' ? <ValidationView />
+          : active === 'requests' ? <RequestsView onRefresh={refreshNotifs} />
+          : active === 'validation' ? <ValidationView onRefresh={refreshNotifs} />
           : <CollectionManager collection={COLLECTIONS.find((c) => c.key === active)} />}
       </main>
     </div>
@@ -355,16 +378,20 @@ const STATUS_BADGE = {
   info_requested: { c: 'bg-blue-100 text-blue-700', t: 'Infos demandées' },
 }
 
-function RequestsView() {
+function RequestsView({ onRefresh }) {
   const [items, setItems] = useState([])
   const [loading, setLoading] = useState(true)
+  // === MODIFICATION : utilisateur sélectionné pour le détail et ouverture de la modal ===
+  const [detailUser, setDetailUser] = useState(null)
+  const [detailOpen, setDetailOpen] = useState(false)
+
   const load = () => { setLoading(true); api('admin/requests').then(setItems).catch((e) => toast.error(e.message)).finally(() => setLoading(false)) }
   useEffect(() => { load() }, [])
 
   const act = async (id, action) => {
     let note = ''
-    if (action === 'reject' || action === 'info') { note = prompt(action === 'reject' ? 'Motif du refus (optionnel) :' : 'Informations à demander :') ?? '' }
-    try { await api(`admin/requests/${id}/${action}`, { method: 'POST', body: JSON.stringify({ note }) }); toast.success('Mis à jour'); load() }
+    if (action === 'reject') note = prompt('Motif du refus (optionnel) :') ?? ''
+    try { await api(`admin/requests/${id}/${action}`, { method: 'POST', body: JSON.stringify({ note }) }); toast.success(action === 'approve' ? 'Compte approuvé' : 'Compte refusé'); load(); onRefresh?.() } // === MODIFICATION : rafraîchit les badges après chaque action ===
     catch (e) { toast.error(e.message) }
   }
 
@@ -390,7 +417,8 @@ function RequestsView() {
                 </div>
                 <div className="flex gap-2">
                   <Button size="sm" onClick={() => act(u.id, 'approve')} className="bg-emerald-600 hover:bg-emerald-700 rounded-full"><CheckCircle2 className="h-4 w-4 mr-1" /> Approuver</Button>
-                  <Button size="sm" variant="outline" onClick={() => act(u.id, 'info')} className="rounded-full text-blue-600 border-blue-200"><MessageCircle className="h-4 w-4 mr-1" /> Infos</Button>
+                  {/* === MODIFICATION : le bouton Infos ouvre le détail de l'utilisateur au lieu d'un simple prompt === */}
+                  <Button size="sm" variant="outline" onClick={() => { setDetailUser(u); setDetailOpen(true) }} className="rounded-full text-blue-600 border-blue-200"><MessageCircle className="h-4 w-4 mr-1" /> Infos</Button>
                   <Button size="sm" variant="outline" onClick={() => act(u.id, 'reject')} className="rounded-full text-red-600 border-red-200"><XCircle className="h-4 w-4 mr-1" /> Refuser</Button>
                 </div>
               </CardContent>
@@ -399,12 +427,36 @@ function RequestsView() {
         })}
         {items.length === 0 && <p className="text-center text-muted-foreground py-12">Aucune demande pour le moment.</p>}
       </div>
+
+      {/* === MODIFICATION : Modal affichant toutes les informations de l'utilisateur avec validation/refus === */}
+      <Dialog open={detailOpen} onOpenChange={(o) => { setDetailOpen(o); if (!o) setDetailUser(null) }}>
+        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="text-[#2B145F]">Détail de la demande — {detailUser?.name || '(sans nom)'}</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <div className="grid sm:grid-cols-2 gap-4">
+              <div><Label className="mb-1 block text-xs text-muted-foreground uppercase">Nom</Label><p className="text-sm font-medium">{detailUser?.name || '—'}</p></div>
+              <div><Label className="mb-1 block text-xs text-muted-foreground uppercase">Email</Label><p className="text-sm font-medium">{detailUser?.email || '—'}</p></div>
+              <div className="col-span-2"><Label className="mb-1 block text-xs text-muted-foreground uppercase">Statut actuel</Label><Badge className={`border-none ${STATUS_BADGE[detailUser?.status]?.c || STATUS_BADGE.pending.c}`}>{STATUS_BADGE[detailUser?.status]?.t || 'En attente'}</Badge></div>
+              {detailUser?.adminNote && (
+                <div className="col-span-2"><Label className="mb-1 block text-xs text-muted-foreground uppercase">Note administrateur</Label><p className="text-sm italic">{detailUser.adminNote}</p></div>
+              )}
+            </div>
+          </div>
+          <DialogFooter className="flex flex-col sm:flex-row gap-2">
+            <Button variant="outline" onClick={() => { setDetailOpen(false); setDetailUser(null) }} className="w-full sm:w-auto">Fermer</Button>
+            <Button size="sm" onClick={() => { act(detailUser?.id, 'approve'); setDetailOpen(false); setDetailUser(null) }} className="w-full sm:w-auto bg-emerald-600 hover:bg-emerald-700"><CheckCircle2 className="h-4 w-4 mr-1" /> Approuver</Button>
+            <Button size="sm" variant="outline" onClick={() => { const n = prompt('Motif du refus (optionnel) :') ?? ''; act(detailUser?.id, 'reject'); setDetailOpen(false); setDetailUser(null) }} className="w-full sm:w-auto text-red-600 border-red-200"><XCircle className="h-4 w-4 mr-1" /> Refuser</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
 
 // ---------------- PROJECT VALIDATION ----------------
-function ValidationView() {
+function ValidationView({ onRefresh }) {
   const [items, setItems] = useState([])
   const [loading, setLoading] = useState(true)
   const load = () => { setLoading(true); api('admin/projects/pending').then(setItems).catch((e) => toast.error(e.message)).finally(() => setLoading(false)) }
@@ -413,7 +465,7 @@ function ValidationView() {
   const act = async (id, action) => {
     let note = ''
     if (action === 'reject') note = prompt('Motif du rejet (optionnel) :') ?? ''
-    try { await api(`admin/projects/${id}/${action}`, { method: 'POST', body: JSON.stringify({ note }) }); toast.success(action === 'approve' ? 'Projet publié' : 'Projet rejeté'); load() }
+    try { await api(`admin/projects/${id}/${action}`, { method: 'POST', body: JSON.stringify({ note }) }); toast.success(action === 'approve' ? 'Projet publié' : 'Projet rejeté'); load(); onRefresh?.() } // === MODIFICATION : rafraîchit les badges de notification après chaque action ===
     catch (e) { toast.error(e.message) }
   }
 

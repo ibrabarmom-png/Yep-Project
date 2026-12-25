@@ -3,6 +3,7 @@ import { MongoClient } from 'mongodb'
 import { v4 as uuidv4 } from 'uuid'
 import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
+import { sendEmail, buildApprovalEmail, buildRejectionEmail, buildProjectApprovalEmail, buildProjectRejectionEmail } from '@/lib/email'
 
 const MONGO_URL = process.env.MONGO_URL
 const DB_NAME = process.env.DB_NAME || 'yep_niger'
@@ -454,18 +455,56 @@ export async function POST(request, { params }) {
         const map = { approve: 'approved', reject: 'rejected', info: 'info_requested' }
         const status = map[seg[3]]
         if (!status) return json({ error: 'Action invalide' }, 400)
+
+        // Récupérer l'utilisateur avant la mise à jour pour avoir son email et son nom
+        const userDoc = await db.collection('users').findOne({ id: seg[2] })
+        const loginUrl = (process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:5000') + '/login'
+
         await db.collection('users').updateOne({ id: seg[2] }, { $set: { status, adminNote: body.note || '', reviewedAt: new Date().toISOString() } })
-        // NOTE: notification email to the alumni is not sent yet (email provider integration pending).
+
+        // === MODIFICATION : envoyer un email de confirmation ou de refus avec un lien de connexion ===
+        if (userDoc && userDoc.email && (status === 'approved' || status === 'rejected')) {
+          const name = userDoc.name || 'Utilisateur'
+          const note = body.note || ''
+          if (status === 'approved') {
+            const emailContent = buildApprovalEmail({ name, loginUrl })
+            await sendEmail({ ...emailContent, to: userDoc.email })
+          } else if (status === 'rejected') {
+            const emailContent = buildRejectionEmail({ name, loginUrl, note })
+            await sendEmail({ ...emailContent, to: userDoc.email })
+          }
+        }
+
         return json({ success: true, status })
       }
 
       // project decisions: /admin/projects/<alumniId>/<approve|reject>
       if (seg[1] === 'projects' && seg[2] && seg[3]) {
+        const alumniDoc = await db.collection('alumni').findOne({ id: seg[2] })
+        const ownerId = alumniDoc?.ownerId
+        const userDoc = ownerId ? await db.collection('users').findOne({ id: ownerId }) : null
+        const loginUrl = (process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:5000') + '/alumni'
+
         if (seg[3] === 'approve') {
           await db.collection('alumni').updateOne({ id: seg[2] }, { $set: { reviewStatus: 'approved', published: true, adminNote: '' } })
         } else if (seg[3] === 'reject') {
           await db.collection('alumni').updateOne({ id: seg[2] }, { $set: { reviewStatus: 'rejected', published: false, adminNote: body.note || '' } })
         } else return json({ error: 'Action invalide' }, 400)
+
+        // === MODIFICATION : envoyer un email de confirmation ou de refus avec un lien vers l'espace alumni ===
+        if (userDoc && userDoc.email && (seg[3] === 'approve' || seg[3] === 'reject')) {
+          const name = alumniDoc?.name || userDoc.name || 'Utilisateur'
+          const projectName = alumniDoc?.project?.name || 'Votre projet'
+          const note = body.note || ''
+          if (seg[3] === 'approve') {
+            const emailContent = buildProjectApprovalEmail({ name, projectName, loginUrl })
+            await sendEmail({ ...emailContent, to: userDoc.email })
+          } else if (seg[3] === 'reject') {
+            const emailContent = buildProjectRejectionEmail({ name, projectName, loginUrl, note })
+            await sendEmail({ ...emailContent, to: userDoc.email })
+          }
+        }
+
         return json({ success: true })
       }
 

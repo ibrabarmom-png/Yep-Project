@@ -312,7 +312,7 @@ function HeroSection({ t, scrollTo, stats, lang }) {
           {/* stats */}
           <motion.div initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7, delay: 0.6 }}
             className="grid grid-cols-2 sm:grid-cols-4 gap-6 mt-14 max-w-2xl">
-            {stats.slice(0, 4).map((s) => (
+            {(Array.isArray(stats) ? stats : []).slice(0, 4).map((s) => (
               <div key={s.key} className="text-white">
                 <div className="text-3xl md:text-4xl font-extrabold"><Counter to={s.value} suffix={s.suffix} /></div>
                 <div className="text-sm text-purple-100/70 mt-1">{lang === 'fr' ? s.label_fr : s.label_en}</div>
@@ -486,9 +486,11 @@ function EditionList({ title, items, icon: Icon, highlight }) {
 function AlumniSection({ t, L, alumni }) {
   const [filters, setFilters] = useState({ promotion: 'all', region: 'all', domain: 'all', status: 'all' })
   const [selected, setSelected] = useState(null)
-  const uniqA = (k) => ['all', ...Array.from(new Set(alumni.map((a) => a[k])))]
-  const uniqDomain = ['all', ...Array.from(new Set(alumni.map((a) => a.project?.domain)))]
-  const filtered = alumni.filter((a) =>
+  // === MODIFICATION : garantir que alumni est toujours un tableau pour éviter .map is not a function ===
+  const alumniList = Array.isArray(alumni) ? alumni : []
+  const uniqA = (k) => ['all', ...Array.from(new Set(alumniList.map((a) => a[k]).filter(Boolean)))]
+  const uniqDomain = ['all', ...Array.from(new Set(alumniList.map((a) => a.project?.domain).filter(Boolean)))]
+  const filtered = alumniList.filter((a) =>
     (filters.promotion === 'all' || a.promotion === filters.promotion) &&
     (filters.region === 'all' || a.region === filters.region) &&
     (filters.domain === 'all' || a.project?.domain === filters.domain) &&

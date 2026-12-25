@@ -10,7 +10,7 @@ const SHADES = ['#7A5CC9', '#9170D6', '#6B47BD', '#A98AE0', '#5C3AA8', '#8360CF'
 export default function NigerMap({ regions = [], activeName, onSelect }) {
   const [hovered, setHovered] = useState(null)
   const byName = {}
-  regions.forEach((r) => { byName[r.name] = r })
+  ;(Array.isArray(regions) ? regions : []).forEach((r) => { byName[r.name] = r })
 
   return (
     <div className="w-full">
